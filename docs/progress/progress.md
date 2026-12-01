@@ -2,6 +2,14 @@
 
 当前进度与要点的滚动记录。完成阶段性任务、上下文窗口接近上限或交接会话时更新；更新时保留历史条目，最新条目置顶。
 
+## 2026-12-01 — M0 完成：骨架与决策收口
+
+- 已完成：T0.1 SDK 选型与初始化（ff9d327，决策 [0003](../decisions/0003-mcp-sdk-package.md)：选 `@modelcontextprotocol/sdk@1.32.2`——v2 2.4.0 整包无 instructions 入口，隔离实测出局）；T0.2 类型检查与测试基线（32bfb6d：`start` / `test` / `check=tsc --noEmit` + tsconfig strict + `@types/bun`）；T0.3 协议类型生成入库（ff0395c：`bun run gen-protocol`，codex-cli 0.171.0，798 个类型文件含 `v2/`）。
+- 验收证据（2026-12-01 本机实跑，全绿）：`bun run check` 通过（strict tsc 覆盖生成类型全集）；`bun test` 1 pass / 0 fail；`bun run src/index.ts` 占位启动 exit 0（输出走 stderr）；`src/generated/` 含 `thread/start`、`thread/resume`、`turn/start` 与 `ExecCommand`/`ApplyPatch` 审批类型，无需 `--experimental`。
+- 探针修正记录：设计阶段“v2 处于 alpha”按 npm 实况修正（2.4.0 已稳定），但 v2 因缺 instructions 出局，稳定性不再是理由——见 0003。
+- 待办：M1（MCP 面板）与 M2（app-server 客户端）可并行起跑；effort 校验方式待定（T3.3）。
+- 关键文件：`package.json`、`tsconfig.json`、`src/index.ts`、`src/generated/`、`docs/decisions/0003-mcp-sdk-package.md`。
+
 ## 2026-12-01 — 验证入口改用 Bun 脚本
 
 - 已拍板：全线使用 Bun，不引入 `just`/justfile——验收入口统一为 `package.json` scripts（`bun run <script>`：`start` / `test` / `check` / `gen-protocol` / `smoke-*` / `verify-*`）。
