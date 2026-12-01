@@ -1,0 +1,67 @@
+# codex-loom — 核心模块设计
+
+状态：设计已确认；实现未开始。方法名与字段已对照 OpenAI 官方文档核验；未核验项就地标注。实现期以 `codex app-server generate-ts` 的生成物（`src/generated/`）为唯一权威。
+
+## `src/codex-client.ts` — app-server 客户端
+
+### 生命周期与握手
+
+- 建立连接后先发送 `initialize` 请求（`clientInfo: { name, title?, version }` 与 `capabilities`），收到响应后发送无 `id` 的 `initialized` 通知，之后才允许发送业务请求。服务端对抢先请求报 `Not initialized`、对重复 `initialize` 报 `Already initialized`（已核验）。
+- 维护自增请求 `id` 与 Promise 回调映射表。
+- 处理服务端过载错误码 `-32001`（`"Server overloaded; retry later."`，已核验），实现指数退避重试，最多 3 次（官方建议 backoff 加 jitter）。
+
+### 三类消息分发
+
+- **客户端请求响应**（带 `id` 且命中本地 pending 表）：resolve/reject 对应 Promise。
+- **服务端通知**（无 `id`）：`item/started` 与 `item/completed`（completed 为权威状态）、`item/agentMessage/delta`（含 `final_answer` 阶段）、`item/commandExecution/outputDelta` 等流式事件与 `turn/completed`（status 为 `completed` / `interrupted` / `failed`）。收集最终回复文本、fileChange 变更路径（`changes[].path`）与错误状态，丢弃中间冗长的 stdout / tool-call 噪音（已核验）。
+- **服务端反向请求**（带 `id` 且含 `method`）：`item/commandExecution/requestApproval` 与 `item/fileChange/requestApproval` 等审批请求，必须自动响应 `{ id, result }` 防止进程挂起。
+
+### 自动审批安全策略
+
+- 工作区（`cwd`）内的文件读写、常规构建与测试命令（如 `cargo test`、`bun test`、`zig build`、`pytest` 等）：自动放行。
+- 越界路径写入或高危命令（如 `rm -rf /`、强制推送 `git push -f`、修改系统目录）：自动拒绝，并在返回结果中向编排器报告。
+- 核验标注：协议决策词汇为 `accept` / `acceptForSession` / `decline` / `cancel`（命令审批另有 `acceptWithExecpolicyAmendment`）——不是原始草案所写的 “approve”。放行用 `accept`，拒绝用 `decline`。
+
+## `src/thread-store.ts` — 缓存与线程路由表
+
+- 本地维护轻量 JSON 持久化文件（默认 `~/.cache/codex-loom/threads.json`）。
+- 数据结构：以 `normalize(cwd) + "::" + feature_tag` 为 Key，记录 `{ threadId, createdAt, lastUsedAt, turnCount }`。
+- 路由逻辑：
+  - 命中已有 `threadId`：调用 `thread/resume`（参数 `threadId`）恢复会话，随后发送 `turn/start`（参数含 `threadId`、`input: [{ "type": "text", "text": prompt }]`、`effort`、`cwd` 等，已核验）。
+  - `thread/resume` 因服务端线程过期/不存在而报错：自动降级为 `thread/start` 新建线程并更新映射表。核验标注：官方明示 “An unused thread is not guaranteed to survive restart.”，该降级路径必须存在。
+  - 未命中：调用 `thread/start` 并落盘保存 `threadId`。
+
+## `src/index.ts` — MCP 工具与原生规范注入
+
+仅向上游暴露 2 个工具，schema 保持极简。调度规范不设独立 SKILL 文件，按以下两层 MCP 原生自动注入（文案统一收敛在 `src/prompts.ts`，方便后续微调提示词）：
+
+1. **`McpServer` 初始化时注入 `instructions`**（控制在 150 token 以内，避免污染上游上下文）：
+   - 分工铁律：编排器负责代码探索、定位文件与行号、制定方案；严禁将“帮我找一下哪里有 bug”这类开放式探索丢给 `codex_work`。
+   - 缓存铁律：同一模块的开发、修 bug、补测试必须复用完全相同的 `feature_tag` 以保持缓存命中；仅在切换全新模块或上下文过长时调用 `codex_reset`。
+   - 输出约束：要求 Codex 只返回修改摘要、变更文件与测试结果，不要长篇解释。
+2. **工具与参数 `description` 强约束兜底**（防部分 MCP 客户端不读取 `instructions`）：
+   - Tool `description`：“仅用于执行已定位好的精确代码修改与测试。调用前必须先自行读完相关代码；同一模块务必复用 `feature_tag` 以命中缓存。”
+   - `feature_tag`：“模块/功能标识（如 `auth-fix`）。同一任务的连续修改必须传完全相同的值以复用 Codex 线程和 Prompt 缓存。”
+   - `prompt`：“手术刀级执行指令，必须包含：1) 具体目标 2) 需修改的文件与行号 3) 禁止触碰的边界 4) 验收测试命令。”
+   - `effort`：“推理档位：样板代码/单测/小修用 `low`，常规开发用 `medium`，仅复杂算法或跨文件重构用 `high`；更高档位按模型支持透传。”
+   - `allowed_files`：“允许 Codex 修改的文件路径清单，用于限制修改范围防止跑偏。”
+
+### `codex_work`（核心派活工具）
+
+- 输入参数：
+  - `cwd` (string, required)：目标项目绝对路径。
+  - `feature_tag` (string, required)：功能/模块标签（如 `"auth-refactor"`），用于稳定命中同一个 Codex 线程与 Prompt 缓存。
+  - `prompt` (string, required)：上游编排器整理好的手术刀级任务指令。
+  - `effort` (string, optional, default `"medium"`)：推理档位。
+  - `allowed_files` (string[], optional)：允许修改的文件范围提示，格式化后拼入本轮指令头部约束 Codex。
+- effort 核验标注：协议没有全局固定枚举；`model/list` 返回 per-model `supportedReasoningEfforts`，文档档位为 low / medium / high / Extra High / Max / Ultra（“xhigh” 字面值未见于任何已核验文档）。因此 `effort` 设计为字符串透传而非硬编码枚举，天然覆盖当前与未来的全部档位；如需校验，运行时对照 `model/list`。
+- 输出内容（严格精简）：
+  - `thread_id` 与本次是否命中已有线程（`reused: boolean`）。
+  - Codex 的最终修改摘要（Markdown）。
+  - 变更文件清单（协议 fileChange 项或 `git status --short`）。
+  - 若失败或触发审批拒绝，返回精简错误原因（MCP 工具错误以 `isError: true` 标记，已核验 SDK 行为）。
+
+### `codex_reset`（重置线程工具）
+
+- 输入参数：`cwd` (string, required)、`feature_tag` (string, required)。
+- 作用：当某个模块任务彻底结束、或上下文过长需要清空重来时，删除本地映射表中的对应记录，下次 `codex_work` 将开启新线程。

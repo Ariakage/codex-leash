@@ -2,6 +2,14 @@
 
 当前进度与要点的滚动记录。完成阶段性任务、上下文窗口接近上限或交接会话时更新；更新时保留历史条目，最新条目置顶。
 
+## 2026-12-01 — codex-loom 项目制定
+
+- 已完成：设计文档落库（[overview](../design/overview.md)、[modules](../design/modules.md)、[acceptance](../design/acceptance.md)）与决策记录（[0001](../decisions/0001-bun-typescript-runtime.md)）；AGENTS.md 的 Rust 约定已替换为 Bun + TypeScript 约定；独立 SKILL.md 方案已按用户补充变更改为 MCP 原生注入（`src/prompts.ts`）。
+- 已核验：codex app-server 协议事实（OpenAI 官方文档 + openai/codex 仓库 + 本机 codex-cli 0.171.0 三路对照）——`generate-ts` 子命令、JSONL 分帧、`initialize` 握手、`-32001` 过载码、`thread/start`/`thread/resume`/`turn/start` 方法名、`accept`/`decline` 审批词汇、per-model effort 档位；MCP SDK 官方支持 Bun，v1/v2 包名分立。
+- 待办：实现未开始；`justfile` 未建；MCP SDK 包名版本待定；`effort` 是否运行时校验待定。
+- 待拍板：仓库目录名 codex-leash 与项目名 codex-loom 的统一方式。
+- 关键文件：`docs/design/`、`docs/decisions/0001-bun-typescript-runtime.md`、`AGENTS.md`。
+
 ## 2026-12-01 — 文档组织约定
 
 - 已完成：AGENTS.md 制定并提交（c62b12e `docs(agents): add agent collaboration conventions`）；`.ikat/` 索引建立，条目 1/1 fresh。

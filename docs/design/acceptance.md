@@ -1,0 +1,12 @@
+# codex-loom — 验收标准
+
+状态：全部未验证（实现未开始，本文件随项目制定阶段先行落库）。
+
+1. 运行 `bun run src/index.ts` 可正常启动 MCP Server 并响应 `tools/list`。
+2. 连续两次使用相同 `cwd` 与 `feature_tag` 调用 `codex_work`：第一次走 `thread/start`，第二次走 `thread/resume` 且返回 `reused: true`。
+3. 配置 `CODEX_ENDPOINT=ws://127.0.0.1:4500` 时，能成功连接外部 `codex app-server`（服务端以 `--listen ws://127.0.0.1:4500` 启动；官方将 ws 传输标注为 experimental），且另一终端运行 `codex --remote ws://127.0.0.1:4500` 可实时看到执行过程。
+4. 遇到工作区内命令审批请求时能自动放行不卡死；遇到越界高危操作能安全拒绝并返回清晰提示。
+
+新增建议（可删）：
+
+5. `initialize` 响应与 `tools/list` 返回中可观察到注入的调度规范：`instructions` 文案与 `codex_work` 各字段 `description` 均来自 `src/prompts.ts`。
