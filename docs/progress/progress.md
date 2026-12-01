@@ -2,6 +2,13 @@
 
 当前进度与要点的滚动记录。完成阶段性任务、上下文窗口接近上限或交接会话时更新；更新时保留历史条目，最新条目置顶。
 
+## 2026-12-01 — 验证入口改用 Bun 脚本
+
+- 已拍板：全线使用 Bun，不引入 `just`/justfile——验收入口统一为 `package.json` scripts（`bun run <script>`：`start` / `test` / `check` / `gen-protocol` / `smoke-*` / `verify-*`）。
+- 已完成：AGENTS.md 验证约定改写；[roadmap](../plan/roadmap.md) 全部 `just xxx` 入口改为 `bun run xxx`，冒烟与手动脚本落位 `scripts/*.ts` 并挂载 `package.json`。
+- 说明：历史进度条目中的 `justfile` 字样按时间线保留（当时的真实记录），由本条目作废。
+- 关键文件：`AGENTS.md`、`docs/plan/roadmap.md`。
+
 ## 2026-12-01 — 里程碑与验收方法制定
 
 - 已完成：[roadmap](../plan/roadmap.md) 落库——M0–M6 里程碑、任务阶段（每任务一提交）与三层验收方法（假服务器单测 / `just smoke-*` 真实冒烟 / `just verify-*` 手动）及 acceptance 条目对照表；[acceptance](../design/acceptance.md) 第 5 条转正、新增第 6 条（codex_reset）。
