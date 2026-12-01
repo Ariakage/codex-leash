@@ -2,6 +2,14 @@
 
 当前进度与要点的滚动记录。完成阶段性任务、上下文窗口接近上限或交接会话时更新；更新时保留历史条目，最新条目置顶。
 
+## 2026-12-01 — M1 完成：MCP 面板
+
+- 已完成：T1.1 文案常量（`src/prompts.ts`：三铁律 instructions ≤600 字符代理 + 双工具与字段描述，d79e3b3）；T1.2 MCP 面板（`src/index.ts`：McpServer instructions 注入、`codex_work`/`codex_reset` 注册、effort 默认 medium 落在 schema 层、占位 handler 返回 `isError`、`import.meta.main` 才挂 stdio，4695d64）。
+- 分工修正（用户指令，决策 [0004](../decisions/0004-division-of-labor.md)，c559075）：`codex_work` 由“仅手术刀”调整为可承担功能级开发（派定范围内自主探索实现），防跑偏边界与缓存/输出铁律保留；overview/modules 文案同步改写。
+- 验收证据（本机实跑全绿）：`bun run check` 通过；`bun test` 6 pass / 26 expects；三视角验证含**进程级 stdio 实探两轮复跑通过**——initialize 响应 instructions 与常量逐字一致、tools/list 双工具与全部字段描述齐全、stdout 纯 JSON-RPC、就绪日志仅在 stderr、exit 0 无挂起。评审三条 minor 全部吸收（恢复 `codex_reset` 具体触发条件、测试钉住预算与关键文案、effort 默认值入 schema）。
+- 待办：M2（app-server 客户端）可起跑；effort 校验方式仍待 T3.3 拍板。
+- 关键文件：`src/prompts.ts`、`src/index.ts`、`tests/prompts.test.ts`、`tests/mcp-surface.test.ts`、`docs/decisions/0004-division-of-labor.md`。
+
 ## 2026-12-01 — M0 完成：骨架与决策收口
 
 - 已完成：T0.1 SDK 选型与初始化（ff9d327，决策 [0003](../decisions/0003-mcp-sdk-package.md)：选 `@modelcontextprotocol/sdk@1.32.2`——v2 2.4.0 整包无 instructions 入口，隔离实测出局）；T0.2 类型检查与测试基线（32bfb6d：`start` / `test` / `check=tsc --noEmit` + tsconfig strict + `@types/bun`）；T0.3 协议类型生成入库（ff0395c：`bun run gen-protocol`，codex-cli 0.171.0，798 个类型文件含 `v2/`）。
