@@ -9,6 +9,7 @@
 2. 防跑偏边界保留：派工必须带具体目标与边界（范围提示、禁止边界、验收命令），无目标、无边界的开放式全仓排查（如“帮我找一下哪里有 bug”）仍不派给 `codex_work`；`allowed_files` 仍作为范围约束机制。
 3. 缓存与输出铁律不变：同模块复用 `feature_tag`；仅切换全新模块或上下文过长时调用 `codex_reset`；Codex 只回修改摘要、变更文件与测试结果。
 4. MCP 面板文案（`instructions` 与全部工具/字段 `description`）与派工 prompt 统一使用英文：模型侧统一语言，兼顾指令遵循与 token 效率。
+5. 配套 skill（英文）作为可选增强：`skills/codex-worker/SKILL.md` 面向愿意安装 skill 的上游编排器，解释 MCP 原生注入规则背后的原因（feature_tag 与缓存的关系、effort 档位选择、reset 时机、审批拒绝后的处置）。MCP 原生注入仍是主通道——不装 skill 的客户端零配置可用。
 
 ## 背景
 

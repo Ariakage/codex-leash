@@ -2,6 +2,16 @@
 
 当前进度与要点的滚动记录。完成阶段性任务、上下文窗口接近上限或交接会话时更新；更新时保留历史条目，最新条目置顶。
 
+## 2026-12-01 — M2 完成：app-server 客户端
+
+- 已完成：T2.1 假服务器测试替身（7b65cb8，`tests/fixtures/fake-app-server.ts`——步骤绑定 `after` 触发方法、dump 落盘）；T2.2 客户端（5701985，`src/codex-client.ts`——握手/分发/过载退避/三态循环结束/缺省 decline/全路径可观测失败出口）；T2.3 真机冒烟（c1c8c1f，`scripts/smoke-stdio.ts` 挂 `bun run smoke-stdio`）。
+- 对抗评审吸收：三视角 23 项发现（1 blocker + 6 major）全部修复并补测试——turn/start 失败立即取消完成等待（原先挂满 300s）、子进程退出以真实死因中止在途 turn、畸形 turn/completed 帧走 onFramingError 不炸宿主、close 幂等且不挂死、stdin EPIPE 可观测、handleServerRequest 返回 undefined 兜底为 result:null、监听器异常隔离、smoke 的 exit code 与 SIGKILL backstop 真断言、codex 缺失 fail-fast、initialized 通知改为响应后发送。
+- 验收证据（本机实跑）：`bun run check` 通过；`bun test` 21 pass / 57 expects 连续两轮全绿；`bun run smoke-stdio` 对真实 codex-cli 0.171.0 PASS（initialize ok / stdout 纯净 / clean exit code=0）；实测冷启动 initialize 延迟 2.8–3.8s，30s 轮询上限约 8 倍余量。
+- 调试期抓到的协议事实：真实 app-server 的 initialize 响应与通知可能同批到达（sendTurn 必须先订阅后发）；`ClientInfo.title` 必填可空；`UserInput` 文本项必带 `text_elements`；`ReasoningEffort` 即 string（透传设计成立）。
+- 配套交付：`skills/codex-worker/SKILL.md`（英文，决策 0004 第 5 条）——MCP 原生注入为主通道，skill 为可选增强。
+- 待办：M3（线程路由与复用）可起跑；effort 校验方式仍待 T3.3。
+- 关键文件：`src/codex-client.ts`、`tests/fixtures/fake-app-server.ts`、`tests/codex-client.test.ts`、`scripts/smoke-stdio.ts`、`skills/codex-worker/SKILL.md`。
+
 ## 2026-12-01 — M1 追加修订：协同规划与英文文案
 
 - 已拍板（用户指令，扩展决策 [0004](../decisions/0004-division-of-labor.md)）：Codex 可负责规划并与 MCP 调用方迭代协同，分工以“目标 + 边界 + 验收”约束；MCP 面板文案与派工 prompt 统一英文。
