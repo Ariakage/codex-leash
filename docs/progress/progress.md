@@ -2,6 +2,14 @@
 
 当前进度与要点的滚动记录。完成阶段性任务、上下文窗口接近上限或交接会话时更新；更新时保留历史条目，最新条目置顶。
 
+## 2026-12-01 — 里程碑与验收方法制定
+
+- 已完成：[roadmap](../plan/roadmap.md) 落库——M0–M6 里程碑、任务阶段（每任务一提交）与三层验收方法（假服务器单测 / `just smoke-*` 真实冒烟 / `just verify-*` 手动）及 acceptance 条目对照表；[acceptance](../design/acceptance.md) 第 5 条转正、新增第 6 条（codex_reset）。
+- 已评审：三视角对抗评审（完整性 / 时序依赖 / 可验证性）共 13 项发现全部吸收——codex_reset 补实现任务（T3.4）、smoke recipe 补归属（T2.3/T3.2/T5.1）、M0 入口占位（bun init 实测生成根 `index.ts`）、`check` 具名为 `tsc --noEmit`、stdout 纯净断言、`turn/completed` 三态循环结束断言、effort 透传断言、instructions 长度代理断言、M3 目标措辞改为线程复用。
+- 已核验（评审实测）：`--listen` 支持 stdio/unix/ws；`codex --remote` 接受 `ws://host:port`；假 JSONL 服务器可在 `bun test` 中驱动；真实 app-server 对 stdio initialize 无鉴权阻断。
+- 待办：实现未开始；T0.1 SDK 选型待核对 npm 实际版本。
+- 关键文件：`docs/plan/roadmap.md`、`docs/design/acceptance.md`。
+
 ## 2026-12-01 — codex-leash 项目制定
 
 - 已完成：设计文档落库（[overview](../design/overview.md)、[modules](../design/modules.md)、[acceptance](../design/acceptance.md)）与决策记录（[0001](../decisions/0001-bun-typescript-runtime.md)）；AGENTS.md 的 Rust 约定已替换为 Bun + TypeScript 约定；独立 SKILL.md 方案已按用户补充变更改为 MCP 原生注入（`src/prompts.ts`）。

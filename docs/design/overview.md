@@ -36,4 +36,4 @@ codex-leash（Codex 轻量 MCP 桥接与缓存调度器）是基于 Bun + TypeSc
 - `ws://127.0.0.1:4500`：连接本地 WebSocket 监听的 `codex app-server`。核验标注：官方文档将 ws 传输标注为“experimental and unsupported”，服务端由 `--listen ws://IP:PORT` 开启。
 - 未设置或 `stdio`：自动拉起并常驻一个 `codex app-server` 子进程（服务端默认 `--listen stdio://`）。
 
-相关文档：[modules.md](modules.md)（模块设计）、[acceptance.md](acceptance.md)（验收标准）、[0001-bun-typescript-runtime.md](../decisions/0001-bun-typescript-runtime.md)（决策记录）、[progress.md](../progress/progress.md)（进度）。
+相关文档：[modules.md](modules.md)（模块设计）、[acceptance.md](acceptance.md)（验收标准）、[roadmap.md](../plan/roadmap.md)（里程碑与任务阶段）、[0001-bun-typescript-runtime.md](../decisions/0001-bun-typescript-runtime.md)（决策记录）、[progress.md](../progress/progress.md)（进度）。
