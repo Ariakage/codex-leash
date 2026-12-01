@@ -9,7 +9,9 @@
  *   { kind: "respond", method, result }   — respond to the next request with `method`
  *   { kind: "fail", method, code?, message } — answer `method` with a JSON-RPC error
  *   { kind: "overload", method, times }   — reply -32001 `times` times, then fall through
- *   { kind: "notify", after, frame|frames } — release on each answered `after` request, one entry per trigger
+ *   { kind: "notify", after, frame|frames } — release on each answered `after` request, one entry per trigger;
+ *     `after` may also be "serverRequest:<id>", firing when the client's
+ *     response to that reverse request arrives (realistic mid-turn ordering)
  *   { kind: "serverRequest", after, frame } — send a reverse request right after `after` is answered
  *
  * The fake server appends every client frame and every recorded response to a
@@ -44,6 +46,10 @@ export function runFakeAppServer(script: ScriptStep[], dumpPath: string): Dump {
     }
   };
   process.on("SIGTERM", () => {
+    // Drain any buffered stdin lines before flushing: SIGTERM can beat the
+    // last data events, and dropping them would lose the final frames from
+    // the dump.
+    processBuffer();
     flush();
     process.exit(0);
   });
@@ -158,19 +164,24 @@ export function runFakeAppServer(script: ScriptStep[], dumpPath: string): Dump {
         error: frame.error,
       });
       flush();
+      // Release notifications gated on this reverse request being answered.
+      drainAfter(`serverRequest:${String(frame.id)}`);
     }
   };
 
   let buffer = "";
-  process.stdin.setEncoding("utf8");
-  process.stdin.on("data", (chunk: string) => {
-    buffer += chunk;
+  const processBuffer = () => {
     let index: number;
     while ((index = buffer.indexOf("\n")) !== -1) {
       const line = buffer.slice(0, index);
       buffer = buffer.slice(index + 1);
       handleLine(line);
     }
+  };
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (chunk: string) => {
+    buffer += chunk;
+    processBuffer();
   });
 
   return dump;

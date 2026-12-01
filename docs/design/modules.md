@@ -18,9 +18,19 @@
 
 ### 自动审批安全策略
 
-- 工作区（`cwd`）内的文件读写、常规构建与测试命令（如 `cargo test`、`bun test`、`zig build`、`pytest` 等）：自动放行。
-- 越界路径写入或高危命令（如 `rm -rf /`、强制推送 `git push -f`、修改系统目录）：自动拒绝，并在返回结果中向编排器报告。
-- 核验标注：协议决策词汇为 `accept` / `acceptForSession` / `decline` / `cancel`（命令审批另有 `acceptWithExecpolicyAmendment`）——不是原始草案所写的 “approve”。放行用 `accept`，拒绝用 `decline`。
+- 工作区（`cwd`）内的常规读写与构建测试命令（如 `cargo test`、`bun test`、`zig build`、`pytest` 等）：自动放行（`accept`）。
+- 越界写入或高危命令：自动拒绝（`decline`），并以 `declined_approvals`（`{method, reason}` 数组，仅在存在拒绝时出现）随 `codex_work` 成功载荷向编排器报告。命令按 shell 段（`&&`/`||`/`;`/`|`/换行）逐段、全 token 扫描，拒绝清单：
+  - `sudo`（任意位置，含 `env sudo`、绝对路径形态）与 `su -c`/`-l`/`root`；
+  - 强制推送：`git push` 的 `-f`/`--force*` 标志或 `+refspec`（兼容 `git -C`/`--git-dir` 前缀）；
+  - 递归强删（`rm` 的 `-r`+`-f` 组合）：根目标（`/`、`~`、`~/*`、`*`、`$HOME`、`${HOME}`）、`~` 前缀与变量路径、引号/反引号剥离后的越界绝对路径、含 `..` 的越界相对路径；
+  - 解释器载荷：`bash`/`sh`/`zsh`/`dash`/`ksh`/`python(3)`/`perl`/`ruby`/`node`/`osascript` 携带 `-c`/`-e`（代码不可检视）；
+  - 批量删除原语：任意位置的 `-delete`（find）、`xargs` 搭配写动词；
+  - `mkfs*`；写动词（`rm`/`mv`/`cp`/`chmod`/`chown`/`touch`/`tee`/`ln`/`mkdir`/`rmdir`/`install`/`truncate`/`shred`/`dd`）命中系统目录（`/etc`、`/usr`、`/bin`、`/sbin`、`/System`、`/Library`、`/private/etc`）或 `/dev/` 磁盘节点（`sd`/`disk`/`rdisk`/`nvme`/`loop`；`/dev/null` 等不受影响）；
+  - 目录逃逸：段首 `cd` 指向工作区外；重定向（`>`/`>>`）指向系统目录、磁盘节点或工作区外（含非写动词头部如 `echo`）；
+  - 不可检视的审批（`kind` 非 `command` 或命令缺失）：保守拒绝。
+- 命令审批的 `cwd` 字段越界同样拒绝；`allowed_files` 格式化拼入指令头部。
+- 遗留 v1 审批类型（`applyPatchApproval`/`execCommandApproval`）保守拒绝并报告；`item/permissions/requestApproval`、`item/tool/requestUserInput`、`mcpServer/elicitation/request`、`item/tool/call`、`account/chatgptAuthTokens/refresh`、`attestation/generate` 暂无策略——以 JSON-RPC 错误应答，避免服务端挂起。
+- 核验标注：协议决策词汇为 `accept` / `acceptForSession` / `decline` / `cancel`，命令审批另有 `acceptWithExecpolicyAmendment` 与 `applyNetworkPolicyAmendment` 两个结构化变体（见 `src/generated/v2/CommandExecutionApprovalDecision.ts`）——不是原始草案所写的 “approve”。放行用 `accept`，拒绝用 `decline`。`grantRoot` 上游标注 UNSTABLE——为空按“写入在线程 cwd 内”放行，字段稳定后复访。
 
 ## `src/thread-store.ts` — 缓存与线程路由表
 
@@ -59,7 +69,7 @@
   - `thread_id` 与本次是否命中已有线程（`reused: boolean`）。
   - Codex 的最终修改摘要（Markdown）。
   - 变更文件清单（协议 fileChange 项或 `git status --short`）。
-  - 若失败或触发审批拒绝，返回精简错误原因（MCP 工具错误以 `isError: true` 标记，已核验 SDK 行为）。
+  - 若失败，返回精简错误原因（MCP 工具错误以 `isError: true` 标记，已核验 SDK 行为）；审批拒绝不改成败——以 `declined_approvals`（`{method, reason}` 数组，仅在存在拒绝时出现）随成功载荷上报。
   - 核验标注（M3 实测）：上游 MCP 客户端需显式调大请求超时——v1 SDK 默认 60s 会掐断真实 turn，建议 ≥300s；且 `callTool(params, resultSchema?, options?)` 中超时在第三参数 `options`。
 
 ### `codex_reset`（重置线程工具）

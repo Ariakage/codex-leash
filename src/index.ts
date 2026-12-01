@@ -1,8 +1,14 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { CodexClient } from "./codex-client.js";
+import { CodexClient, CodexClientError } from "./codex-client.js";
+import type { ServerRequest } from "./generated/index.js";
 import type { ThreadStartParams, ThreadStartResponse, Turn } from "./generated/v2/index.js";
+import {
+  decideCommandApproval,
+  decideFileChangeApproval,
+  type ApprovalReport,
+} from "./approval-policy.js";
 import {
   CODEX_RESET_DESCRIPTION,
   CODEX_RESET_FIELDS,
@@ -13,8 +19,13 @@ import {
 import { ThreadStore, defaultThreadStorePath } from "./thread-store.js";
 
 export interface ServerDeps {
-  /** Factory for the app-server client; defaults to a lazy real CodexClient. */
-  createClient?: () => CodexClient;
+  /**
+   * Factory for the app-server client. Receives the approval handler to
+   * install so custom factories (tests, smoke runs) keep the policy wired.
+   */
+  createClient?: (clientOptions: {
+    handleServerRequest: (request: ServerRequest) => unknown;
+  }) => CodexClient;
   /** Thread store location; defaults to ~/.cache/codex-leash/threads.json. */
   storePath?: string;
 }
@@ -76,13 +87,76 @@ function errorResult(error: unknown) {
 }
 
 export function createServer(deps: ServerDeps = {}): McpServer {
-  const createClient = deps.createClient ?? (() => new CodexClient());
   const store = new ThreadStore(deps.storePath ?? defaultThreadStorePath());
   let client: CodexClient | null = null;
   let clientBoot: Promise<CodexClient> | null = null;
 
+  // Per-thread approval contexts: the policy decides against the dispatching
+  // workspace, and declines land in the codex_work payload. Keyed by
+  // threadId; concurrent dispatches on the same cached thread share the
+  // entry via refcount so a sibling finishing early cannot orphan a running
+  // turn's context (its reports stay collectable).
+  interface ApprovalEntry {
+    cwd: string;
+    reports: ApprovalReport[];
+    refcount: number;
+  }
+  const approvalContexts = new Map<string, ApprovalEntry>();
+
+  const handleServerRequest = (request: ServerRequest): unknown => {
+    if (request.method === "item/commandExecution/requestApproval") {
+      const context = approvalContexts.get(request.params.threadId);
+      if (!context) {
+        // Unknown thread — be conservative, note it on stderr.
+        process.stderr.write(
+          `[codex-leash] approval for unknown thread ${request.params.threadId} declined\n`,
+        );
+        return { decision: "decline" };
+      }
+      const decided = decideCommandApproval(request.params, context.cwd);
+      if (decided.report) context.reports.push(decided.report);
+      return { decision: decided.decision };
+    }
+    if (request.method === "item/fileChange/requestApproval") {
+      const context = approvalContexts.get(request.params.threadId);
+      if (!context) {
+        process.stderr.write(
+          `[codex-leash] file change approval for unknown thread ${request.params.threadId} declined\n`,
+        );
+        return { decision: "decline" };
+      }
+      const decided = decideFileChangeApproval(request.params, context.cwd);
+      if (decided.report) context.reports.push(decided.report);
+      return { decision: decided.decision };
+    }
+    if (request.method === "applyPatchApproval" || request.method === "execCommandApproval") {
+      // Legacy v1 approval types: conservatively denied. 0.171.0's documented
+      // surface uses the item/* requests; these still answer to prevent hangs.
+      const context = approvalContexts.get(
+        (request.params as unknown as { conversationId?: string }).conversationId ?? "",
+      );
+      const report: ApprovalReport = {
+        method: request.method,
+        reason: "legacy approval type conservatively declined",
+      };
+      context?.reports.push(report);
+      return {
+        decision: { denied: { rejection: "codex-leash: legacy approval types are declined" } },
+      };
+    }
+    // item/permissions/requestApproval, item/tool/requestUserInput,
+    // mcpServer/elicitation/request, item/tool/call,
+    // account/chatgptAuthTokens/refresh, attestation/generate: no policy
+    // yet — answer with a JSON-RPC error so the server never hangs waiting
+    // for a client response.
+    throw new CodexClientError(`codex-leash: no handler for server request ${request.method}`);
+  };
+
+  const createClient =
+    deps.createClient ?? ((clientOptions) => new CodexClient(clientOptions));
+
   const bootAppServer = async (): Promise<CodexClient> => {
-    const fresh = createClient();
+    const fresh = createClient({ handleServerRequest });
     await fresh.start();
     try {
       await fresh.initialize();
@@ -189,20 +263,38 @@ export function createServer(deps: ServerDeps = {}): McpServer {
           store.set(cwd, featureTag, threadId);
         }
 
-        const turn = await appServer.sendTurn({
-          threadId,
-          input: [{ type: "text", text: composed, text_elements: [] }],
-          effort,
-        });
-        store.recordTurn(cwd, featureTag);
+        // Register the approval context for this dispatch before the turn so
+        // mid-turn approval requests resolve against this workspace.
+        const entry = approvalContexts.get(threadId) ?? { cwd, reports: [], refcount: 0 };
+        entry.refcount += 1;
+        approvalContexts.set(threadId, entry);
+        try {
+          const turn = await appServer.sendTurn({
+            threadId,
+            input: [{ type: "text", text: composed, text_elements: [] }],
+            effort,
+          });
+          store.recordTurn(cwd, featureTag);
+          const declinedApprovals = approvalContexts.get(threadId)?.reports ?? [];
 
-        const { summary, changedFiles } = summarizeTurn(turn);
-        return textResult({
-          thread_id: threadId,
-          reused,
-          summary,
-          changed_files: changedFiles,
-        });
+          const { summary, changedFiles } = summarizeTurn(turn);
+          const payload: Record<string, unknown> = {
+            thread_id: threadId,
+            reused,
+            summary,
+            changed_files: changedFiles,
+          };
+          if (declinedApprovals.length > 0) {
+            payload.declined_approvals = declinedApprovals;
+          }
+          return textResult(payload);
+        } finally {
+          const current = approvalContexts.get(threadId);
+          if (current) {
+            current.refcount -= 1;
+            if (current.refcount <= 0) approvalContexts.delete(threadId);
+          }
+        }
       } catch (error) {
         return errorResult(error);
       }

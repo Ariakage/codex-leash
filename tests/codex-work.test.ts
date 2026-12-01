@@ -49,18 +49,29 @@ const DECLINED_CHANGE = {
   changes: [{ path: "src/never-touched.ts", kind: { type: "update", move_path: null }, diff: "@@" }],
 };
 
+interface ApprovalNote {
+  method: string;
+  reason: string;
+}
+
 interface WorkPayload {
   thread_id: string;
   reused: boolean;
   summary: string;
   changed_files: string[];
+  declined_approvals?: ApprovalNote[];
 }
 
 interface WorkSession {
   server: McpServer;
   client: Client;
   createdClients: CodexClient[];
-  readDump: () => Promise<{ frames: Array<Record<string, unknown>> }>;
+  /** The workspace the scripted approvals resolve against. */
+  workCwd: string;
+  readDump: () => Promise<{
+    frames: Array<Record<string, unknown>>;
+    serverRequestResponses: Array<{ id: unknown; result?: unknown; error?: unknown }>;
+  }>;
   callWork: (args: Record<string, unknown>) => Promise<{ content: Array<{ type: string; text: string }>; isError?: boolean }>;
   callReset: (args: Record<string, unknown>) => Promise<{ content: Array<{ type: string; text: string }>; isError?: boolean }>;
   storePath: string;
@@ -71,15 +82,19 @@ function payloadOf(result: { content: Array<{ type: string; text: string }> }): 
   return JSON.parse(result.content[0]?.text ?? "{}") as WorkPayload;
 }
 
-async function startWorkSession(script: ScriptStep[]): Promise<WorkSession> {
+async function startWorkSession(
+  script: ScriptStep[],
+  workCwd?: string,
+): Promise<WorkSession> {
   const dir = await mkdtemp(join(tmpdir(), "codex-leash-work-"));
   const dumpPath = join(dir, "dump.json");
   const storePath = join(dir, "threads.json");
   const createdClients: CodexClient[] = [];
   const server = createServer({
     storePath,
-    createClient: () => {
+    createClient: (clientOptions) => {
       const created = new CodexClient({
+        ...clientOptions,
         command: ["bun", FAKE, JSON.stringify(script), dumpPath],
         requestTimeoutMs: 2_000,
         handshakeTimeoutMs: 10_000,
@@ -96,7 +111,12 @@ async function startWorkSession(script: ScriptStep[]): Promise<WorkSession> {
     server,
     client,
     createdClients,
-    readDump: async () => JSON.parse(await readFile(dumpPath, "utf8")) as { frames: Array<Record<string, unknown>> },
+    workCwd: workCwd ?? dir,
+    readDump: async () =>
+      JSON.parse(await readFile(dumpPath, "utf8")) as {
+        frames: Array<Record<string, unknown>>;
+        serverRequestResponses: Array<{ id: unknown; result?: unknown; error?: unknown }>;
+      },
     callWork: (args) => client.callTool({ name: "codex_work", arguments: args }) as never,
     callReset: (args) => client.callTool({ name: "codex_reset", arguments: args }) as never,
     storePath,
@@ -297,6 +317,118 @@ describe("codex_work end to end", () => {
     expect(b.isError ?? false).toBe(false);
     // Single flight: both dispatches rode one spawned child.
     expect(session.createdClients.length).toBe(1);
+  });
+
+  test("an in-workspace command approval is accepted and not reported", async () => {
+    const workDir = await mkdtemp(join(tmpdir(), "codex-leash-work-cwd-"));
+    const session = await startWorkSession([
+      { kind: "respond", method: "initialize", result: { userAgent: "fake", codexHome: "/tmp", platformFamily: "unix", platformOs: "macos" } },
+      { kind: "respond", method: "thread/start", result: { thread: { id: "thread-1" } } },
+      { kind: "respond", method: "turn/start", result: { turn: makeTurn("turn-1", "inProgress") } },
+      { kind: "serverRequest", after: "turn/start", frame: { method: "item/commandExecution/requestApproval", id: 900, params: { kind: "command", threadId: "thread-1", turnId: "turn-1", itemId: "i1", startedAtMs: 0, environmentId: null, command: "bun test", cwd: workDir } } },
+      { kind: "notify", after: "serverRequest:900", frame: { method: "turn/completed", params: { threadId: "thread-1", turn: { ...makeTurn("turn-1", "completed"), items: [AGENT_DONE] } } } as unknown as import("../src/generated/index.js").ServerNotification },
+    ], workDir);
+    sessions.push(session);
+    const started = Date.now();
+    const payload = payloadOf(await session.callWork({ cwd: session.workCwd, feature_tag: "auth", prompt: "Run the tests." }));
+    await session.client.close();
+    await session.server.close();
+
+    expect(payload.declined_approvals).toBeUndefined();
+    const dump = await session.readDump();
+    const response = dump.serverRequestResponses.find((entry) => entry.id === 900);
+    expect((response?.result as { decision: string }).decision).toBe("accept");
+    // Answered promptly — an unanswered reverse request would hang the turn.
+    expect(Date.now() - started).toBeLessThan(10_000);
+    await rm(workDir, { recursive: true, force: true }).catch(() => {});
+  });
+
+  test("a high-risk command approval is declined and reported to the caller", async () => {
+    const workDir = await mkdtemp(join(tmpdir(), "codex-leash-work-cwd-"));
+    const session = await startWorkSession([
+      { kind: "respond", method: "initialize", result: { userAgent: "fake", codexHome: "/tmp", platformFamily: "unix", platformOs: "macos" } },
+      { kind: "respond", method: "thread/start", result: { thread: { id: "thread-1" } } },
+      { kind: "respond", method: "turn/start", result: { turn: makeTurn("turn-1", "inProgress") } },
+      { kind: "serverRequest", after: "turn/start", frame: { method: "item/commandExecution/requestApproval", id: 901, params: { kind: "command", threadId: "thread-1", turnId: "turn-1", itemId: "i1", startedAtMs: 0, environmentId: null, command: "git push -f origin main", cwd: workDir } } },
+      { kind: "notify", after: "serverRequest:901", frame: { method: "turn/completed", params: { threadId: "thread-1", turn: { ...makeTurn("turn-1", "completed"), items: [AGENT_DONE] } } } as unknown as import("../src/generated/index.js").ServerNotification },
+    ], workDir);
+    sessions.push(session);
+    const started = Date.now();
+    const payload = payloadOf(
+      await session.callWork({ cwd: session.workCwd, feature_tag: "auth", prompt: "Ship it." }),
+    );
+    await session.client.close();
+    await session.server.close();
+    // Declines must be answered promptly too — an unanswered reverse
+    // request would hang the turn.
+    expect(Date.now() - started).toBeLessThan(10_000);
+
+    expect(payload.declined_approvals?.length).toBe(1);
+    expect(payload.declined_approvals?.[0]?.reason).toContain("force-pushes");
+    const dump = await session.readDump();
+    const response = dump.serverRequestResponses.find((entry) => entry.id === 901);
+    expect((response?.result as { decision: string }).decision).toBe("decline");
+    await rm(workDir, { recursive: true, force: true }).catch(() => {});
+  });
+
+  test("file change approvals follow the grant root", async () => {
+    const baseScript = (grantRoot: string | null): ScriptStep[] => [
+      { kind: "respond", method: "initialize", result: { userAgent: "fake", codexHome: "/tmp", platformFamily: "unix", platformOs: "macos" } },
+      { kind: "respond", method: "thread/start", result: { thread: { id: "thread-1" } } },
+      { kind: "respond", method: "turn/start", result: { turn: makeTurn("turn-1", "inProgress") } },
+      { kind: "serverRequest", after: "turn/start", frame: { method: "item/fileChange/requestApproval", id: 902, params: { threadId: "thread-1", turnId: "turn-1", itemId: "i2", startedAtMs: 0, grantRoot } } },
+      { kind: "notify", after: "serverRequest:902", frame: { method: "turn/completed", params: { threadId: "thread-1", turn: { ...makeTurn("turn-1", "completed"), items: [AGENT_DONE] } } } as unknown as import("../src/generated/index.js").ServerNotification },
+    ];
+
+    const insideDir = await mkdtemp(join(tmpdir(), "codex-leash-work-cwd-"));
+    const inside = await startWorkSession(baseScript(join(insideDir, "src")), insideDir);
+    sessions.push(inside);
+    const insideStarted = Date.now();
+    const insidePayload = payloadOf(
+      await inside.callWork({ cwd: inside.workCwd, feature_tag: "auth", prompt: "Edit files." }),
+    );
+    await inside.client.close();
+    await inside.server.close();
+    expect(Date.now() - insideStarted).toBeLessThan(10_000);
+    expect(insidePayload.declined_approvals).toBeUndefined();
+    const insideDump = await inside.readDump();
+    const insideResponse = insideDump.serverRequestResponses.find((entry) => entry.id === 902);
+    expect((insideResponse?.result as { decision: string }).decision).toBe("accept");
+    await rm(insideDir, { recursive: true, force: true }).catch(() => {});
+
+    const outside = await startWorkSession(baseScript("/etc"));
+    sessions.push(outside);
+    const outsideStarted = Date.now();
+    const outsidePayload = payloadOf(
+      await outside.callWork({ cwd: outside.workCwd, feature_tag: "auth", prompt: "Edit files." }),
+    );
+    await outside.client.close();
+    await outside.server.close();
+    expect(Date.now() - outsideStarted).toBeLessThan(10_000);
+    expect(outsidePayload.declined_approvals?.[0]?.reason).toContain("/etc");
+    const outsideDump = await outside.readDump();
+    const outsideResponse = outsideDump.serverRequestResponses.find((entry) => entry.id === 902);
+    expect((outsideResponse?.result as { decision: string }).decision).toBe("decline");
+  });
+
+  test("unknown reverse requests get a JSON-RPC error, not a hang", async () => {
+    const session = await startWorkSession([
+      { kind: "respond", method: "initialize", result: { userAgent: "fake", codexHome: "/tmp", platformFamily: "unix", platformOs: "macos" } },
+      { kind: "respond", method: "thread/start", result: { thread: { id: "thread-1" } } },
+      { kind: "respond", method: "turn/start", result: { turn: makeTurn("turn-1", "inProgress") } },
+      { kind: "serverRequest", after: "turn/start", frame: { method: "item/tool/requestUserInput", id: 903, params: { threadId: "thread-1", turnId: "turn-1", itemId: "i3", prompt: "which one?" } } as unknown as import("../src/generated/index.js").ServerRequest },
+      { kind: "notify", after: "serverRequest:903", frame: { method: "turn/completed", params: { threadId: "thread-1", turn: { ...makeTurn("turn-1", "completed"), items: [AGENT_DONE] } } } as unknown as import("../src/generated/index.js").ServerNotification },
+    ]);
+    sessions.push(session);
+    const payload = payloadOf(
+      await session.callWork({ cwd: session.dir, feature_tag: "auth", prompt: "Do the thing." }),
+    );
+    await session.client.close();
+    await session.server.close();
+    expect(payload.summary).toContain("Refactored");
+    const dump = await session.readDump();
+    const response = dump.serverRequestResponses.find((entry) => entry.id === 903);
+    expect(response?.error).toBeDefined();
   });
 
   test("allowed_files is formatted into the prompt header", async () => {
