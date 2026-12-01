@@ -2,6 +2,13 @@
 
 当前进度与要点的滚动记录。完成阶段性任务、上下文窗口接近上限或交接会话时更新；更新时保留历史条目，最新条目置顶。
 
+## 2026-12-01 — M1 追加修订：协同规划与英文文案
+
+- 已拍板（用户指令，扩展决策 [0004](../decisions/0004-division-of-labor.md)）：Codex 可负责规划并与 MCP 调用方迭代协同，分工以“目标 + 边界 + 验收”约束；MCP 面板文案与派工 prompt 统一英文。
+- 已完成：`src/prompts.ts` 全量英文重写（c03218c）——instructions 540 字符（英文 ≈135 token，贴合 150 token 预算本意）+ 双工具与字段描述，含 "Write task prompts in English" 规则；modules.md 引用文案改为与代码逐字一致的英文，overview.md 核心问题 1/3 同步；测试改钉英文关键元素。
+- 验收证据：`bun run check` 通过；`bun test` 6 pass / 26 expects 全绿。
+- 关键文件：`src/prompts.ts`、`tests/prompts.test.ts`、`docs/decisions/0004-division-of-labor.md`、`docs/design/modules.md`、`docs/design/overview.md`。
+
 ## 2026-12-01 — M1 完成：MCP 面板
 
 - 已完成：T1.1 文案常量（`src/prompts.ts`：三铁律 instructions ≤600 字符代理 + 双工具与字段描述，d79e3b3）；T1.2 MCP 面板（`src/index.ts`：McpServer instructions 注入、`codex_work`/`codex_reset` 注册、effort 默认 medium 落在 schema 层、占位 handler 返回 `isError`、`import.meta.main` 才挂 stdio，4695d64）。
