@@ -2,6 +2,14 @@
 
 当前进度与要点的滚动记录。完成阶段性任务、上下文窗口接近上限或交接会话时更新；更新时保留历史条目，最新条目置顶。
 
+## 2026-12-02 — M4 完成：自动审批安全策略
+
+- 已完成：T4.1 审批安全策略（a9bc0eb——[approval-policy.ts](../src/approval-policy.ts)：段级 shell 解析 + 全 token 扫描，拒绝清单见 [modules.md](../design/modules.md)；19 个单测含全部绕过回归）；接线（425106f——按 threadId 的引用计数审批上下文、`declined_approvals` 上报、遗留 v1 审批保守拒绝、无策略方法回 JSON-RPC 错误不挂死）。
+- 对抗评审吸收：三视角 21 项（1 blocker + 9 major）全部修复——绕过猎捕实证的每个逃逸路径（`bun test && rm -rf /`、`env sudo`、`bash -c` 载荷、`echo > /etc/passwd`、`git -C` 前缀、`+refspec`、`find -delete`、`xargs`、`cd` 逃逸、引号/`~`/变量路径）都改成了段级规则 + 钉死的回归测试；不可检视审批（writeStdin/humanCommand/无命令）保守拒绝；符号链接根 realpath 感知；同键并发上下文引用计数化；拒绝路径补时延断言；modules.md 三处同步（策略清单、`declined_approvals` 输出字段、决策词汇含 `applyNetworkPolicyAmendment`）。
+- 验收证据（实跑全绿）：`bun run check` 通过；`bun test` 60 pass / 212 expects——放行、拒绝+上报、fileChange 双向、未知请求不挂死、双向时延断言全覆盖（acceptance.md 第 4 条由假服务器场景端到端覆盖）。
+- 待办：M5（多传输与实时监工：CODEX_ENDPOINT 三模式 + smoke-unix/smoke-ws）可起跑。
+- 关键文件：`src/approval-policy.ts`、`src/index.ts`、`tests/approval-policy.test.ts`、`tests/codex-work.test.ts`、`tests/fixtures/fake-app-server.ts`。
+
 ## 2026-12-02 — M3 完成：线程路由与复用
 
 - 已完成：T3.1 thread-store（3842563）；T3.2/3.3/3.4 端到端打通（acf2c2a——`codex_work` 复用/降级/effort 透传/精简汇总、`codex_reset`、单飞懒客户端 + 失败回收 + teardown、[决策 0001](../decisions/0001-bun-typescript-runtime.md) 待决定清零）；T3.3 的 `smoke-work` 真机往返（57842c4）。
