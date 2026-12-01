@@ -8,7 +8,7 @@ codex-leash（Codex 轻量 MCP 桥接与缓存调度器）是基于 Bun + TypeSc
 
 ## 核心问题
 
-1. **驯服 Codex（防跑偏）**：由上游编排器负责代码探索与规划，Codex 只作为“手术刀”执行精确的局部修改与测试，禁止无目的的全仓检索。
+1. **驯服 Codex（防跑偏）**：由上游编排器负责总体规划与派活；Codex 可承担明确目标的功能级开发（在派定范围内自主探索实现），也可执行精确的局部修改；无目标的全仓漫游仍被禁止（分工调整见[决策 0004](../decisions/0004-division-of-labor.md)）。
 2. **最大化 Prompt 缓存命中（85%–95%+）**：通过 `workspace + feature_tag -> thread_id` 持久化映射，自动复用 `thread/resume`，避免频繁冷启动导致缓存前缀失效。
    - 核验标注：`thread/resume` 的会话延续语义已由官方文档确认（"reopen an existing thread by id so later turn/start calls append to it"）；但 app-server 文档未直接陈述“线程复用 → Prompt 缓存命中”这一因果关系，85%–95%+ 为设计目标而非协议保证。
 3. **压低 Token 与额度消耗**：
