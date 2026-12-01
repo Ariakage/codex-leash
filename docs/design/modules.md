@@ -1,6 +1,6 @@
 # codex-leash — 核心模块设计
 
-状态：设计已确认；实现未开始。方法名与字段已对照 OpenAI 官方文档核验；未核验项就地标注。实现期以 `codex app-server generate-ts` 的生成物（`src/generated/`）为唯一权威。
+状态：设计已确认；M0–M3 已实现（见 `docs/progress/`），实测核验项就地标注。方法名与字段已对照 OpenAI 官方文档核验。实现期以 `codex app-server generate-ts` 的生成物（`src/generated/`）为唯一权威。
 
 ## `src/codex-client.ts` — app-server 客户端
 
@@ -24,10 +24,10 @@
 
 ## `src/thread-store.ts` — 缓存与线程路由表
 
-- 本地维护轻量 JSON 持久化文件（默认 `~/.cache/codex-leash/threads.json`）。
+- 本地维护轻量 JSON 持久化文件（默认 `~/.cache/codex-leash/threads.json`，可用环境变量 `CODEX_LEASH_THREADS_PATH` 覆盖；实现按单进程整文件重写——多进程共享同一文件时为最后写入者生效，多会话场景请各自指定路径）。
 - 数据结构：以 `normalize(cwd) + "::" + feature_tag` 为 Key，记录 `{ threadId, createdAt, lastUsedAt, turnCount }`。
 - 路由逻辑：
-  - 命中已有 `threadId`：调用 `thread/resume`（参数 `threadId`）恢复会话，随后发送 `turn/start`（参数含 `threadId`、`input: [{ "type": "text", "text": prompt }]`、`effort`、`cwd` 等，已核验）。
+  - 命中已有 `threadId`：调用 `thread/resume`（参数 `threadId`）恢复会话，随后发送 `turn/start`（参数含 `threadId`、`input: [{ "type": "text", "text": prompt }]`、`effort`，已核验）。`cwd` 不随 turn 重复发送——它在 `thread/start` 时钉定并由 `resume` 保留，而映射键 `normalize(cwd)` 保证了同一键下目录一致。
   - `thread/resume` 因服务端线程过期/不存在而报错：自动降级为 `thread/start` 新建线程并更新映射表。核验标注：官方明示 “An unused thread is not guaranteed to survive restart.”，该降级路径必须存在。
   - 未命中：调用 `thread/start` 并落盘保存 `threadId`。
 
@@ -60,6 +60,7 @@
   - Codex 的最终修改摘要（Markdown）。
   - 变更文件清单（协议 fileChange 项或 `git status --short`）。
   - 若失败或触发审批拒绝，返回精简错误原因（MCP 工具错误以 `isError: true` 标记，已核验 SDK 行为）。
+  - 核验标注（M3 实测）：上游 MCP 客户端需显式调大请求超时——v1 SDK 默认 60s 会掐断真实 turn，建议 ≥300s；且 `callTool(params, resultSchema?, options?)` 中超时在第三参数 `options`。
 
 ### `codex_reset`（重置线程工具）
 

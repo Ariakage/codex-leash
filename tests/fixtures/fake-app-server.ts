@@ -7,8 +7,9 @@
  *
  * A script is an array of steps. Each step is one of:
  *   { kind: "respond", method, result }   — respond to the next request with `method`
+ *   { kind: "fail", method, code?, message } — answer `method` with a JSON-RPC error
  *   { kind: "overload", method, times }   — reply -32001 `times` times, then fall through
- *   { kind: "notify", after, frame }       — send the notification right after the request named `after` is answered
+ *   { kind: "notify", after, frame|frames } — release on each answered `after` request, one entry per trigger
  *   { kind: "serverRequest", after, frame } — send a reverse request right after `after` is answered
  *
  * The fake server appends every client frame and every recorded response to a
@@ -20,21 +21,22 @@ import type { ServerNotification, ServerRequest } from "../../src/generated/inde
 
 export type ScriptStep =
   | { kind: "respond"; method: string; result: unknown }
+  | { kind: "fail"; method: string; code?: number; message: string }
   | { kind: "overload"; method: string; times: number }
-  | { kind: "notify"; after: string; frame: ServerNotification }
+  | { kind: "notify"; after: string; frame?: ServerNotification; frames?: ServerNotification[] }
   | { kind: "serverRequest"; after: string; frame: ServerRequest };
 
 interface Dump {
   frames: Array<Record<string, unknown>>;
+  sent: Array<Record<string, unknown>>;
   serverRequestResponses: Array<{ id: unknown; result?: unknown; error?: unknown }>;
 }
 
 export function runFakeAppServer(script: ScriptStep[], dumpPath: string): Dump {
-  const dump: Dump = { frames: [], serverRequestResponses: [] };
-  let flushed = false;
+  const dump: Dump = { frames: [], sent: [], serverRequestResponses: [] };
+  // Live dump: rewrite after every recorded event so tests can read the
+  // wire traffic while the child is still running.
   const flush = () => {
-    if (flushed) return;
-    flushed = true;
     try {
       writeFileSync(dumpPath, JSON.stringify(dump));
     } catch {
@@ -51,15 +53,22 @@ export function runFakeAppServer(script: ScriptStep[], dumpPath: string): Dump {
   });
 
   const send = (payload: unknown) => {
+    dump.sent.push(payload as Record<string, unknown>);
+    flush();
     process.stdout.write(`${JSON.stringify(payload)}\n`);
   };
 
   // Steps that must run before their scripted method can be answered.
   const waiting = new Map<
     string,
-    Array<{ kind: "respond" | "overload"; result?: unknown; times?: number; sent: number }>
+    Array<{
+      kind: "respond" | "fail" | "overload";
+      result?: unknown;
+      times?: number;
+      sent: number;
+    }>
   >();
-  const notifications = new Map<string, ServerNotification[]>();
+  const notifications = new Map<string, ServerNotification[][]>();
   const serverRequests = new Map<string, ServerRequest[]>();
 
   for (const step of script) {
@@ -67,13 +76,18 @@ export function runFakeAppServer(script: ScriptStep[], dumpPath: string): Dump {
       const list = waiting.get(step.method) ?? [];
       list.push({ kind: "respond", result: step.result, sent: 0 });
       waiting.set(step.method, list);
+    } else if (step.kind === "fail") {
+      const list = waiting.get(step.method) ?? [];
+      list.push({ kind: "fail", result: step, sent: 0 });
+      waiting.set(step.method, list);
     } else if (step.kind === "overload") {
       const list = waiting.get(step.method) ?? [];
       list.push({ kind: "overload", times: step.times, sent: 0 });
       waiting.set(step.method, list);
     } else if (step.kind === "notify") {
+      const frames = step.frames ?? (step.frame ? [step.frame] : []);
       const list = notifications.get(step.after) ?? [];
-      list.push(step.frame);
+      list.push(frames);
       notifications.set(step.after, list);
     } else {
       const list = serverRequests.get(step.after) ?? [];
@@ -82,22 +96,22 @@ export function runFakeAppServer(script: ScriptStep[], dumpPath: string): Dump {
     }
   }
 
+  // Each trigger (an answered request of the bound method) releases exactly
+  // ONE queued entry, so multi-round scripts deliver one batch per round.
   const drainAfter = (method: string) => {
     const notes = notifications.get(method);
-    if (notes) {
-      while (notes.length > 0) {
-        const frame = notes.shift()!;
+    if (notes && notes.length > 0) {
+      const batch = notes.shift()!;
+      for (const frame of batch) {
         send({ method: frame.method, params: frame.params });
       }
-      notifications.delete(method);
+      if (notes.length === 0) notifications.delete(method);
     }
     const requests = serverRequests.get(method);
-    if (requests) {
-      while (requests.length > 0) {
-        const frame = requests.shift()!;
-        send({ method: frame.method, id: frame.id, params: frame.params });
-      }
-      serverRequests.delete(method);
+    if (requests && requests.length > 0) {
+      const frame = requests.shift()!;
+      send({ method: frame.method, id: frame.id, params: frame.params });
+      if (requests.length === 0) serverRequests.delete(method);
     }
   };
 
@@ -110,6 +124,7 @@ export function runFakeAppServer(script: ScriptStep[], dumpPath: string): Dump {
       return;
     }
     dump.frames.push(frame);
+    flush();
     if (typeof frame.method === "string") {
       if (frame.id === undefined) return; // client notification (initialized)
       const method = frame.method;
@@ -120,6 +135,13 @@ export function runFakeAppServer(script: ScriptStep[], dumpPath: string): Dump {
         step.sent += 1;
         send({ id: frame.id, error: { code: -32001, message: "Server overloaded; retry later." } });
         if (step.sent >= (step.times ?? 1)) list.shift();
+      } else if (step.kind === "fail") {
+        const spec = step.result as { code?: number; message: string };
+        send({
+          id: frame.id,
+          error: { code: spec.code ?? -32000, message: spec.message },
+        });
+        list.shift();
       } else {
         send({ id: frame.id, result: step.result });
         list.shift();
@@ -135,6 +157,7 @@ export function runFakeAppServer(script: ScriptStep[], dumpPath: string): Dump {
         result: frame.result,
         error: frame.error,
       });
+      flush();
     }
   };
 

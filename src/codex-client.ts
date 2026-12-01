@@ -121,6 +121,11 @@ export class CodexClient {
     return this.listeners.size;
   }
 
+  /** True once the child process died, exited, or the client closed. */
+  get dead(): boolean {
+    return this.childDead || this.closed;
+  }
+
   onNotification(listener: (notification: ServerNotification) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);

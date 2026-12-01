@@ -16,5 +16,5 @@
 
 ## 待决定
 
-- MCP SDK 包名与版本（v1 稳定 vs v2 alpha）。
-- `effort` 是否在运行时对照 `model/list` 校验，或纯透传由 codex 端报错。
+- MCP SDK 包名与版本：已收口——选 v1 稳定线 `@modelcontextprotocol/sdk`，见决策 0003。
+- `effort` 校验方式：已收口（M3/T3.3）——**纯透传**，默认 `medium` 在 MCP schema 层生效；不做 `model/list` 校验（协议中 `ReasoningEffort` 即 string，非法档位由服务端报错、经 `isError` 透传给调用方；如未来需要前置校验另立决策）。

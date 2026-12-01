@@ -39,6 +39,15 @@ project"). Locate the problem yourself first, then dispatch the fix.
    fully done, or when its context has grown too long. Resetting mid-module
    throws away the warm thread and the cache.
 
+## Client configuration (required)
+
+MCP client libraries default to a short request timeout — the official
+TypeScript SDK uses **60 seconds**, which a real Codex turn easily exceeds.
+Raise the request timeout for `codex_work` calls to **at least 300 seconds**
+or long tasks will die mid-turn with a timeout error. In the v1 TypeScript SDK
+the call is `client.callTool(params, resultSchema?, options?)` — the timeout
+goes in `options`, the **third** argument.
+
 ## Reading the result
 
 `codex_work` returns the thread id, whether the thread was reused, Codex's

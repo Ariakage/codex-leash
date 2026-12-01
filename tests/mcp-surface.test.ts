@@ -55,20 +55,4 @@ describe("MCP surface (M1 gates)", () => {
     await client.close();
     await server.close();
   });
-
-  test("placeholder handlers report not-implemented as tool errors", async () => {
-    const { server, client } = await withSurface();
-    const work = await client.callTool({
-      name: "codex_work",
-      arguments: { cwd: "/tmp", feature_tag: "probe", prompt: "probe" },
-    });
-    expect(work.isError).toBe(true);
-    const reset = await client.callTool({
-      name: "codex_reset",
-      arguments: { cwd: "/tmp", feature_tag: "probe" },
-    });
-    expect(reset.isError).toBe(true);
-    await client.close();
-    await server.close();
-  });
 });

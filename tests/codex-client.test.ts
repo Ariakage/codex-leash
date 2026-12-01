@@ -345,16 +345,14 @@ describe("codex-client handshake and dispatch", () => {
       {
         kind: "notify",
         after: "turn/start",
-        // Malformed: no params at all.
-        frame: { method: "turn/completed" } as unknown as import("../src/generated/index.js").ServerNotification,
-      },
-      {
-        kind: "notify",
-        after: "turn/start",
-        frame: {
-          method: "turn/completed",
-          params: { threadId, turn: makeTurn("turn-1", "completed") },
-        },
+        // One trigger releases both frames: malformed first, then a valid one.
+        frames: [
+          { method: "turn/completed" } as unknown as import("../src/generated/index.js").ServerNotification,
+          {
+            method: "turn/completed",
+            params: { threadId, turn: makeTurn("turn-1", "completed") },
+          },
+        ],
       },
     ];
     const client = new CodexClient({
