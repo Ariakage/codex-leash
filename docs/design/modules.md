@@ -36,22 +36,22 @@
 仅向上游暴露 2 个工具，schema 保持极简。调度规范不设独立 SKILL 文件，按以下两层 MCP 原生自动注入（文案统一收敛在 `src/prompts.ts`，方便后续微调提示词）：
 
 1. **`McpServer` 初始化时注入 `instructions`**（控制在 150 token 以内，避免污染上游上下文）：
-   - 分工铁律：编排器负责总体规划与派活；Codex 可承担明确目标的功能级开发（在派定范围内自主探索与实现），也可执行精确的局部修改；无目标、无边界的开放式全仓排查（如“帮我找一下哪里有 bug”）仍不派给 `codex_work`（分工调整见决策 0004）。
+   - 分工铁律：Codex 可承担功能级开发，亦可负责规划并与调用方迭代协同；派工以“目标 + 边界 + 验收”约束，无目标、无边界的开放式全仓排查（如“帮我找一下哪里有 bug”）仍不派给 `codex_work`（分工调整与修订见决策 0004）。
    - 缓存铁律：同一模块的开发、修 bug、补测试必须复用完全相同的 `feature_tag` 以保持缓存命中；仅在切换全新模块或上下文过长时调用 `codex_reset`。
-   - 派工与输出约束：`prompt` 必须含具体目标、相关范围（已知则给）、禁止边界与验收命令；要求 Codex 只返回修改摘要、变更文件与测试结果，不要长篇解释。
+   - 派工与输出约束：`prompt` 必须以英文书写，含具体目标、相关范围（已知则给）、禁止边界与验收命令；要求 Codex 只返回修改摘要、变更文件与测试结果，不要长篇解释。
 2. **工具与参数 `description` 强约束兜底**（防部分 MCP 客户端不读取 `instructions`）：
-   - Tool `description`：“派给 Codex 一个明确目标的功能开发、修改或测试任务；可在派定范围内自主探索与实现。同一模块务必复用 `feature_tag` 以命中缓存。”
-   - `feature_tag`：“模块/功能标识（如 `auth-fix`）。同一任务的连续修改必须传完全相同的值以复用 Codex 线程和 Prompt 缓存。”
-   - `prompt`：“任务指令，必须包含：1) 具体目标（一个功能或一处修改）2) 相关文件或模块范围（已知则提供，便于 Codex 起步）3) 禁止触碰的边界 4) 验收测试命令。”
-   - `effort`：“推理档位：样板代码/单测/小修用 `low`，常规开发用 `medium`，仅复杂算法或跨文件重构用 `high`；更高档位按模型支持透传。”
-   - `allowed_files`：“允许 Codex 修改的文件路径清单，用于限制修改范围防止跑偏。”
+   - Tool `description`：“Dispatch a feature-level development, fix, or test task to Codex; it may plan and explore within the dispatched bounds and collaborate with the caller. Reuse the same feature_tag within a module to hit the prompt cache.”
+   - `feature_tag`：“Module/feature tag (e.g. `auth-fix`). Pass the exact same value for consecutive work to reuse the Codex thread and prompt cache.”
+   - `prompt`：“Task instructions in English, covering: 1) the concrete goal (a feature or a single change), 2) known relevant files or module scope, 3) boundaries not to touch, 4) acceptance test commands.”
+   - `effort`：“Reasoning effort: low for boilerplate, unit tests, or small fixes; medium for regular development; high for complex algorithms or cross-file refactors; higher tiers pass through as supported.”
+   - `allowed_files`：“List of file paths Codex may modify, bounding the change scope to prevent drift.”
 
 ### `codex_work`（核心派活工具）
 
 - 输入参数：
   - `cwd` (string, required)：目标项目绝对路径。
   - `feature_tag` (string, required)：功能/模块标签（如 `"auth-refactor"`），用于稳定命中同一个 Codex 线程与 Prompt 缓存。
-  - `prompt` (string, required)：上游编排器整理好的任务指令（功能级开发或单点修改均可，分工定位见决策 0004）。
+  - `prompt` (string, required)：派工任务指令，**必须使用英文**（功能级开发或单点修改均可，可含规划与协同；分工定位见决策 0004）。
   - `effort` (string, optional, default `"medium"`)：推理档位。
   - `allowed_files` (string[], optional)：允许修改的文件范围提示，格式化后拼入本轮指令头部约束 Codex。
 - effort 核验标注：协议没有全局固定枚举；`model/list` 返回 per-model `supportedReasoningEfforts`，文档档位为 low / medium / high / Extra High / Max / Ultra（“xhigh” 字面值未见于任何已核验文档）。因此 `effort` 设计为字符串透传而非硬编码枚举，天然覆盖当前与未来的全部档位；如需校验，运行时对照 `model/list`。

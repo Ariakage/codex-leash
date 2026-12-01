@@ -12,14 +12,14 @@ describe("prompts", () => {
   });
 
   test("required copy elements survive edits", () => {
-    expect(INSTRUCTIONS).toContain("功能级开发");
     expect(INSTRUCTIONS).toContain("feature_tag");
     expect(INSTRUCTIONS).toContain("codex_reset");
-    expect(INSTRUCTIONS).toContain("上下文过长");
-    expect(INSTRUCTIONS).toContain("验收命令");
-    expect(INSTRUCTIONS).toContain("修改摘要");
-    expect(CODEX_WORK_FIELDS.prompt).toContain("具体目标");
-    expect(CODEX_WORK_FIELDS.prompt).toContain("禁止触碰的边界");
-    expect(CODEX_WORK_FIELDS.prompt).toContain("验收测试命令");
+    expect(INSTRUCTIONS).toContain("too long");
+    expect(INSTRUCTIONS).toContain("in English");
+    expect(INSTRUCTIONS).toContain("change summary");
+    expect(CODEX_WORK_FIELDS.prompt).toContain("in English");
+    expect(CODEX_WORK_FIELDS.prompt).toContain("the concrete goal");
+    expect(CODEX_WORK_FIELDS.prompt).toContain("boundaries not to touch");
+    expect(CODEX_WORK_FIELDS.prompt).toContain("acceptance test commands");
   });
 });

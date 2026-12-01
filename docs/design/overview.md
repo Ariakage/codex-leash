@@ -8,13 +8,14 @@ codex-leash（Codex 轻量 MCP 桥接与缓存调度器）是基于 Bun + TypeSc
 
 ## 核心问题
 
-1. **驯服 Codex（防跑偏）**：由上游编排器负责总体规划与派活；Codex 可承担明确目标的功能级开发（在派定范围内自主探索实现），也可执行精确的局部修改；无目标的全仓漫游仍被禁止（分工调整见[决策 0004](../decisions/0004-division-of-labor.md)）。
+1. **驯服 Codex（防跑偏）**：Codex 可承担功能级开发，亦可负责规划并与调用方迭代协同；防跑偏以“目标 + 边界 + 验收”约束，无目标的全仓漫游仍被禁止（分工调整见[决策 0004](../decisions/0004-division-of-labor.md)）。
 2. **最大化 Prompt 缓存命中（85%–95%+）**：通过 `workspace + feature_tag -> thread_id` 持久化映射，自动复用 `thread/resume`，避免频繁冷启动导致缓存前缀失效。
    - 核验标注：`thread/resume` 的会话延续语义已由官方文档确认（"reopen an existing thread by id so later turn/start calls append to it"）；但 app-server 文档未直接陈述“线程复用 → Prompt 缓存命中”这一因果关系，85%–95%+ 为设计目标而非协议保证。
 3. **压低 Token 与额度消耗**：
    - 极简化 MCP 工具暴露（仅 2 个核心工具），减少上游上下文占用。
    - 按任务难度透传推理档位（`effort`；协议无全局枚举，档位集合以 `model/list` 返回的 per-model `supportedReasoningEfforts` 为准，详见 modules.md）。
    - 过滤冗长的中间工具调用日志，仅向上游返回精简摘要、变更文件列表与验收结果。
+   - MCP 面板文案与派工 prompt 统一英文，兼顾模型指令遵循与 token 效率（决策 0004 第 4 条）。
 4. **支持实时监工**：优先支持连接已运行的本地 `codex app-server`（`unix://` 或 `ws://`），方便用户通过 Codex Desktop App 或 `codex --remote` TUI 实时查看执行进度与 diff；同时保留 `stdio` 子进程模式作为兜底。
 
 ## 运行时与语言
