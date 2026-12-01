@@ -1,4 +1,4 @@
-# codex-loom — 核心模块设计
+# codex-leash — 核心模块设计
 
 状态：设计已确认；实现未开始。方法名与字段已对照 OpenAI 官方文档核验；未核验项就地标注。实现期以 `codex app-server generate-ts` 的生成物（`src/generated/`）为唯一权威。
 
@@ -24,7 +24,7 @@
 
 ## `src/thread-store.ts` — 缓存与线程路由表
 
-- 本地维护轻量 JSON 持久化文件（默认 `~/.cache/codex-loom/threads.json`）。
+- 本地维护轻量 JSON 持久化文件（默认 `~/.cache/codex-leash/threads.json`）。
 - 数据结构：以 `normalize(cwd) + "::" + feature_tag` 为 Key，记录 `{ threadId, createdAt, lastUsedAt, turnCount }`。
 - 路由逻辑：
   - 命中已有 `threadId`：调用 `thread/resume`（参数 `threadId`）恢复会话，随后发送 `turn/start`（参数含 `threadId`、`input: [{ "type": "text", "text": prompt }]`、`effort`、`cwd` 等，已核验）。

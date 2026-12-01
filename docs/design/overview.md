@@ -1,10 +1,10 @@
-# codex-loom — 项目定位与运行边界
+# codex-leash — 项目定位与运行边界
 
 状态：设计已确认（2026-12-01 用户制定项目并确认当日补充变更）；实现未开始。协议事实已对照 OpenAI 官方 app-server 文档、openai/codex 仓库源码与本机 codex-cli 0.171.0 三路核验，与原始草案的差异就地标注。
 
 ## 定位
 
-codex-loom（Codex 轻量 MCP 桥接与缓存调度器）是基于 Bun + TypeScript 的极薄 MCP（Model Context Protocol）桥接服务，作为外部编排器（如 Google Antigravity Harness 中的 Gemini）与 `codex app-server` 之间的中间层。
+codex-leash（Codex 轻量 MCP 桥接与缓存调度器）是基于 Bun + TypeScript 的极薄 MCP（Model Context Protocol）桥接服务，作为外部编排器（如 Google Antigravity Harness 中的 Gemini）与 `codex app-server` 之间的中间层。
 
 ## 核心问题
 
@@ -30,7 +30,7 @@ codex-loom（Codex 轻量 MCP 桥接与缓存调度器）是基于 Bun + TypeScr
 
 ## Codex 侧传输
 
-自实现 `codex app-server` JSON-RPC 客户端（JSONL 按行分帧、无 `Content-Length` 头。已核验：stdio 为 newline-delimited JSON，WebSocket 为每 text frame 一条消息）。通过环境变量 `CODEX_ENDPOINT` 选择三种模式（此为 loom 自有约定，非 codex 官方变量——官方服务端用 `--listen` 标志选择传输）：
+自实现 `codex app-server` JSON-RPC 客户端（JSONL 按行分帧、无 `Content-Length` 头。已核验：stdio 为 newline-delimited JSON，WebSocket 为每 text frame 一条消息）。通过环境变量 `CODEX_ENDPOINT` 选择三种模式（此为 codex-leash 自有约定，非 codex 官方变量——官方服务端用 `--listen` 标志选择传输）：
 
 - `unix://<path>`：连接本地 Unix Domain Socket，用于直连 Desktop App 或本地常驻服务。核验标注：codex 侧 `unix://` 实为“control socket 上的 WebSocket”，裸 `unix://` 指向 `$CODEX_HOME/app-server-control/app-server-control.sock`。
 - `ws://127.0.0.1:4500`：连接本地 WebSocket 监听的 `codex app-server`。核验标注：官方文档将 ws 传输标注为“experimental and unsupported”，服务端由 `--listen ws://IP:PORT` 开启。
