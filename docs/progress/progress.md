@@ -2,6 +2,15 @@
 
 当前进度与要点的滚动记录。完成阶段性任务、上下文窗口接近上限或交接会话时更新；更新时保留历史条目，最新条目置顶。
 
+## 2026-12-02 — M3 完成：线程路由与复用
+
+- 已完成：T3.1 thread-store（3842563）；T3.2/3.3/3.4 端到端打通（acf2c2a——`codex_work` 复用/降级/effort 透传/精简汇总、`codex_reset`、单飞懒客户端 + 失败回收 + teardown、[决策 0001](../decisions/0001-bun-typescript-runtime.md) 待决定清零）；T3.3 的 `smoke-work` 真机往返（57842c4）。
+- 验收证据（实跑全绿）：`bun run check` 通过；`bun test` 37 pass / 111 expects（连续多轮稳定）；`bun run smoke-work` 对真实 codex-cli 0.171.0 两轮真 turn **PASS**（fresh thread + summary="ok" → `reused: true` 同线程 → reset 落库）。
+- 对抗评审吸收：三视角 19 项发现全部修复——懒客户端无单飞（并发冷启动各拉一个 app-server 子进程且泄漏，探针实证）、握手失败不回收半启动子进程、无 teardown（现 `server.close()` 会回收子进程）、`fileChange` 按 `status==="completed"` 过滤（declined 补丁不再计入变更清单，探针实证）、`thread/start` 响应校验、resume 降级 stderr 追踪、fixture 协议字面量改为生成联合真值、文档四处一致性（cwd 钉定、`CODEX_LEASH_THREADS_PATH`、状态行、store 单进程说明）。
+- 集成事实（已入 [modules.md](../design/modules.md) 与 [SKILL.md](../skills/codex-worker/SKILL.md)）：v1 SDK `callTool` 默认 60s 超时会掐断真实 turn——上游须调至 ≥300s，且 options 是第三参数。
+- 待办：M4（自动审批安全策略）可起跑；M5/M6 未动。
+- 关键文件：`src/thread-store.ts`、`src/index.ts`、`tests/codex-work.test.ts`、`scripts/smoke-work.ts`。
+
 ## 2026-12-01 — M2 完成：app-server 客户端
 
 - 已完成：T2.1 假服务器测试替身（7b65cb8，`tests/fixtures/fake-app-server.ts`——步骤绑定 `after` 触发方法、dump 落盘）；T2.2 客户端（5701985，`src/codex-client.ts`——握手/分发/过载退避/三态循环结束/缺省 decline/全路径可观测失败出口）；T2.3 真机冒烟（c1c8c1f，`scripts/smoke-stdio.ts` 挂 `bun run smoke-stdio`）。
