@@ -2,6 +2,14 @@
 
 当前进度与要点的滚动记录。完成阶段性任务、上下文窗口接近上限或交接会话时更新；更新时保留历史条目，最新条目置顶。
 
+## 2026-12-02 — M5 完成：多传输与实时监工
+
+- 已完成：T5.1 传输抽象与 `CODEX_ENDPOINT` 三模式（e72c80e——`src/codex-client.ts`：`StdioChildTransport` 完整保留 M2–M4 行为零回归，`WebSocketTransport` 原生 `ws://` + `ws+unix://`，裸 `unix://` 映射 `$CODEX_HOME` 默认控制套接字；`resolveEndpoint` 拒绝不支持 scheme 与含空白路径）；T5.2 冒烟与 recipe（ab8df90——`smoke-unix`/`smoke-ws` 真机 PASS，`verify-ws` 按 scheme 分支指引并拒绝空/stdio 值）。
+- 对抗评审吸收：三视角 15 项（4 major）全部修复——smoke 失败路径 `process.exit` 跳过 finally **泄漏真机 app-server 并毒化后续运行**（评审实测两个孤儿进程，改 SmokeFailure 模式全路径回收）；finally 的 exit 等待在已退出子进程上**永久挂起**（settled 判定 + 探针发现 Bun 存活期 `exitCode` 为 undefined/null 差异）；导出 `CODEX_ENDPOINT` 会把 stdio 测试套件静默改道（harness 钉死 `endpoint: "stdio"`，污染探针实测全绿）；另修 start 回滚、ws close 等待真实关闭、开放超时可配并补两个边界测试（静默 TCP、请求中途强停）。
+- 验收证据（实跑全绿）：`bun run check` 通过；`bun test` 70 pass / 232 expects，**含 `CODEX_ENDPOINT` 污染场景同样全绿**；`bun run smoke-unix` 与 `bun run smoke-ws` 真机 PASS（SIGTERM 干净退出判定诚实化、零孤儿进程）；`verify-ws` 无服务器时干净失败并给启动指引。
+- 待办：M6（加固与交付：输出精简审计、README 与双语发行说明、全量验收 sweep）可起跑。
+- 关键文件：`src/codex-client.ts`、`tests/codex-ws.test.ts`、`scripts/smoke-unix.ts`、`scripts/smoke-ws.ts`、`scripts/verify-ws.ts`。
+
 ## 2026-12-02 — M4 完成：自动审批安全策略
 
 - 已完成：T4.1 审批安全策略（a9bc0eb——[approval-policy.ts](../src/approval-policy.ts)：段级 shell 解析 + 全 token 扫描，拒绝清单见 [modules.md](../design/modules.md)；19 个单测含全部绕过回归）；接线（425106f——按 threadId 的引用计数审批上下文、`declined_approvals` 上报、遗留 v1 审批保守拒绝、无策略方法回 JSON-RPC 错误不挂死）。
