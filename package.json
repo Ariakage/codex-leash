@@ -9,7 +9,10 @@
     "check": "tsc --noEmit",
     "gen-protocol": "codex app-server generate-ts --out ./src/generated",
     "smoke-stdio": "bun run scripts/smoke-stdio.ts",
-    "smoke-work": "bun run scripts/smoke-work.ts"
+    "smoke-work": "bun run scripts/smoke-work.ts",
+    "smoke-ws": "bun run scripts/smoke-ws.ts",
+    "smoke-unix": "bun run scripts/smoke-unix.ts",
+    "verify-ws": "bun run scripts/verify-ws.ts"
   },
   "dependencies": {
     "@cfworker/json-schema": "^4.1.7",
