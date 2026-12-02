@@ -51,6 +51,9 @@ async function startFake(
   const command = ["bun", FAKE, JSON.stringify(script), dumpPath];
   const client = new CodexClient({
     command,
+    // Pin the transport: an exported CODEX_ENDPOINT in the environment must
+    // not silently reroute the stdio fixtures to a remote endpoint.
+    endpoint: "stdio",
     requestTimeoutMs: options.requestTimeoutMs ?? 2_000,
     overloadBaseDelayMs: options.overloadBaseDelayMs ?? 1,
     handleServerRequest: options.handleServerRequest,
@@ -326,9 +329,11 @@ describe("codex-client handshake and dispatch", () => {
       caught = error;
     });
     // Kill the fake server out from under the client.
-    (session.client as unknown as { child: { kill: (signal?: string) => void } }).child.kill(
-      "SIGKILL",
-    );
+    (
+      session.client as unknown as {
+        activeTransport: { child: { kill: (signal?: string) => void } | null };
+      }
+    ).activeTransport.child?.kill("SIGKILL");
     await observed;
     expect(caught).toBeInstanceOf(CodexClientError);
     expect(String((caught as Error).message)).toContain("exited");
@@ -357,6 +362,8 @@ describe("codex-client handshake and dispatch", () => {
     ];
     const client = new CodexClient({
       command: ["bun", FAKE, JSON.stringify(script), dumpPath],
+      // Pin the transport against an exported CODEX_ENDPOINT.
+      endpoint: "stdio",
       requestTimeoutMs: 2_000,
       onFramingError: (line) => framingErrors.push(line),
     });

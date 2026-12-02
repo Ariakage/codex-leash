@@ -96,6 +96,8 @@ async function startWorkSession(
       const created = new CodexClient({
         ...clientOptions,
         command: ["bun", FAKE, JSON.stringify(script), dumpPath],
+        // Pin the transport against an exported CODEX_ENDPOINT.
+        endpoint: "stdio",
         requestTimeoutMs: 2_000,
         handshakeTimeoutMs: 10_000,
         overloadBaseDelayMs: 1,
@@ -292,9 +294,11 @@ describe("codex_work end to end", () => {
     expect(session.createdClients.length).toBe(1);
 
     // Kill the fake child out from under the server.
-    (session.createdClients[0] as unknown as { child: { kill: (signal: string) => void } }).child.kill(
-      "SIGKILL",
-    );
+    (
+      session.createdClients[0] as unknown as {
+        activeTransport: { child: { kill: (signal: string) => void } | null };
+      }
+    ).activeTransport.child?.kill("SIGKILL");
     await new Promise((resolve) => setTimeout(resolve, 300));
 
     // The new child replays the script from the top, so its first thread is
