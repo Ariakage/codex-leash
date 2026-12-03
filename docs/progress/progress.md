@@ -2,20 +2,20 @@
 
 当前进度与要点的滚动记录。完成阶段性任务、上下文窗口接近上限或交接会话时更新；更新时保留历史条目，最新条目置顶。
 
-## 2026-12-03 — M6 代码与文档交付完成，全量验收 sweep 部分受阻待复核
+## 2026-12-03 — M6 完成（自动化验收全绿，仅 `codex --remote` 人工视图待终端确认）
 
 - 已完成：
   - T6.1 输出精简加固与具名单测（`8e40ed4`——[src/index.ts](../../src/index.ts) 新增 `createTurnCollector` 订阅 `item/started` / `item/completed` / `item/agentMessage/delta` 并按 `turnId` 收敛，`summarizeTurn` 优先提取 `final_answer` 过滤 `commentary` 并兼容 `turn/completed` 的 `itemsView: "notLoaded"` 回落，`finally` 中释放监听器防泄漏；[src/codex-client.ts](../../src/codex-client.ts) 新增 `formatTurnError` 精简收敛 `failed`/`interrupted` 错误信息；新增 [tests/output-reduction.test.ts](../../tests/output-reduction.test.ts) 5 个端到端用例，覆盖 `item/commandExecution/outputDelta` + `item/agentMessage/delta` + `turn/completed` 三态、`isError: true` 映射与 stdout/tool-call/reasoning/diff/commentary 噪音过滤）。
   - T6.2 README 与双语发行说明（`01fe23f`——新增 [README.md](../../README.md) 与中英一致的 [v0.1.0 发行说明](../releases/v0.1.0.md)，同步 [package.json](../../package.json) / [src/index.ts](../../src/index.ts) / [src/codex-client.ts](../../src/codex-client.ts) 版本号为 `0.1.0`，对齐 [overview.md](../design/overview.md) 与 [modules.md](../design/modules.md) 状态与 `changed_files` 描述；修复本文件两条历史断链）。
-- T6.3 全量验收 sweep 实测证据：
+- T6.3 全量验收 sweep 实测证据（全部于 M6 最终代码改动后实跑）：
   - 静态检查与全量单测（含 `CODEX_ENDPOINT=ws://127.0.0.1:9999` 环境变量污染测试）：`bun run check` 通过；`bun test` **75 pass / 0 fail / 271 expect()**（覆盖 9 个测试文件）。
   - acceptance 第 1、5 条：`bun run src/index.ts` 真实子进程 stdio MCP 探针通过——`stderr` 仅输出 `codex-leash MCP server running on stdio`、`client.getInstructions() === INSTRUCTIONS`（`INSTRUCTIONS_MATCH: true`）、`tools/list` 返回 `codex_reset,codex_work`、关闭后干净退出；配合 `tests/mcp-surface.test.ts` 与 `tests/prompts.test.ts` 全绿。
-  - acceptance 第 2 条（部分受阻）：`tests/codex-work.test.ts`（`thread/start` → `thread/resume`、`reused: true`、降级、effort 透传）及 `tests/output-reduction.test.ts` 全绿；**真实 `bun run smoke-work` 在本机当前环境下受阻未能跑通**——`codex app-server` 成功完成 `initialize` 与 `thread/start` 后在等待模型回合结束时超时（90s+ / 300s `turn/completed not received`），独立 `codex exec` 诊断显示本机当前配置为 `model: opencode-go/deepseek-v4.1-flash`（`provider: openai`）且对外 HTTPS 触发 `LibreSSL SSL_connect: SSL_ERROR_SYSCALL`（曾于 M3 `730f81c` 在可用网络环境下实测 PASS，本次代码改动后尚未能复跑真机 LLM 回合）。
-  - acceptance 第 3 条（自动探活通过，人工观察待确认）：`bun run smoke-ws` PASS（`codex-cli 0.171.0`，`ws://127.0.0.1:4500` 握手、平台 `unix/macos`、SIGTERM 干净退出）；`bun run smoke-unix` PASS；`bun run verify-ws` 无服务时干净 exit=1 并打印启动指引，接入真实 `codex app-server --listen ws://127.0.0.1:4500` 后输出 `VERIFY-WS PASS`；其中 `codex --remote ws://127.0.0.1:4500` 需人工在独立终端结合可用模型回合实时查看，未自动化替代。
+  - acceptance 第 2 条：`tests/codex-work.test.ts`、`tests/output-reduction.test.ts` 全绿；`bun run smoke-work` 真机 PASS——`PASS: first codex_work ok (thread_id=01a23ac5…, summary="ok")` → `PASS: second codex_work resumed the cached thread (reused=true)` → `PASS: codex_reset dropped the mapping` → `SMOKE-WORK PASS`。
+  - acceptance 第 3 条（自动探活通过，人工交互视图待确认）：`bun run smoke-ws` PASS（`codex-cli 0.171.0`，`ws://127.0.0.1:4500` 握手、平台 `unix/macos`、SIGTERM 干净退出）；`bun run smoke-unix` PASS；`bun run verify-ws` 无服务时干净 exit=1 并打印启动指引，接入真实 `codex app-server --listen ws://127.0.0.1:4500` 后输出 `VERIFY-WS PASS`；另附带以真实 `codex app-server --listen ws://127.0.0.1:4500` 探测复杂命令回合在 120s 客户端超时内未完（提示实际长回合务必遵循 ≥300s 超时配置）；其中 `codex --remote ws://127.0.0.1:4500` 需人工在独立终端附着 TUI 实时观察确认，未在无头代理内替代。
   - acceptance 第 4 条：`tests/approval-policy.test.ts`（19 用例）与 `tests/codex-work.test.ts` 审批放行/拒绝/时延用例全绿。
   - acceptance 第 6 条：`tests/codex-work.test.ts` `codex_reset` 用例全绿（reset 后恢复 `thread/start` 且 `reused: false`）。
   - 文档一致性：全仓 13 个 Markdown 文件相对链接检查 0 断链。
-- 未验证范围与待办：在网络与模型配置可用的环境中补跑一次 `bun run smoke-work` 并人工在终端执行 `codex --remote ws://127.0.0.1:4500` 实时观察后，即可将 M6 与 acceptance 第 2、3 条正式收口（暂未创建 git tag 或 GitHub Release）。
+- 待办：由人工在独立终端按 `verify-ws` 指引执行 `codex --remote ws://127.0.0.1:4500` 确认实时视图（并按需决定是否打 tag / 发布 GitHub Release）。
 - 关键文件：[src/index.ts](../../src/index.ts)、[src/codex-client.ts](../../src/codex-client.ts)、[tests/output-reduction.test.ts](../../tests/output-reduction.test.ts)、[README.md](../../README.md)、[docs/releases/v0.1.0.md](../releases/v0.1.0.md)。
 
 ## 2026-12-02 — M5 完成：多传输与实时监工
