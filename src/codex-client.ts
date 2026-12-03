@@ -16,6 +16,7 @@ import type {
   FileChangeApprovalDecision,
   Turn,
   TurnCompletedNotification,
+  TurnError,
   TurnStartParams,
   TurnStartResponse,
 } from "./generated/v2/index.js";
@@ -473,8 +474,11 @@ export class CodexClient {
         settled = true;
         if (params.turn.status === "completed") resolve(params.turn);
         else {
-          const detail = params.turn.error ? JSON.stringify(params.turn.error) : "no error detail";
-          reject(new CodexClientError(`turn ${params.turn.status}: ${detail}`));
+          reject(
+            new CodexClientError(
+              `turn ${params.turn.status}: ${formatTurnError(params.turn.error)}`,
+            ),
+          );
         }
       });
       const timer = setTimeout(() => {
@@ -643,6 +647,36 @@ export class CodexClient {
     this.abortWaiters.clear();
     for (const reject of aborts) reject(error);
   }
+}
+
+const MAX_ERROR_DETAIL_CHARS = 240;
+
+/**
+ * Format a failed or interrupted turn error concisely so multi-kilobyte
+ * additionalDetails or null JSON fields never bloat the MCP error surface.
+ */
+function formatTurnError(error: TurnError | null | undefined): string {
+  if (!error || typeof error !== "object") return "no error detail";
+  const parts: string[] = [];
+  if (typeof error.message === "string" && error.message.trim().length > 0) {
+    parts.push(error.message.trim());
+  }
+  if (error.codexErrorInfo !== null && error.codexErrorInfo !== undefined) {
+    const info =
+      typeof error.codexErrorInfo === "string"
+        ? error.codexErrorInfo
+        : JSON.stringify(error.codexErrorInfo);
+    if (info.length > 0) parts.push(`[${info}]`);
+  }
+  if (typeof error.additionalDetails === "string" && error.additionalDetails.trim().length > 0) {
+    const trimmed = error.additionalDetails.trim();
+    parts.push(
+      trimmed.length > MAX_ERROR_DETAIL_CHARS
+        ? `${trimmed.slice(0, MAX_ERROR_DETAIL_CHARS)}…`
+        : trimmed,
+    );
+  }
+  return parts.length > 0 ? parts.join(" — ") : "no error detail";
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

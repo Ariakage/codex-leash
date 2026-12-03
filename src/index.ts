@@ -2,8 +2,16 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { CodexClient, CodexClientError } from "./codex-client.js";
-import type { ServerRequest } from "./generated/index.js";
-import type { ThreadStartParams, ThreadStartResponse, Turn } from "./generated/v2/index.js";
+import type { MessagePhase } from "./generated/MessagePhase.js";
+import type { ServerNotification, ServerRequest } from "./generated/index.js";
+import type {
+  AgentMessageDeltaNotification,
+  ItemCompletedNotification,
+  ItemStartedNotification,
+  ThreadStartParams,
+  ThreadStartResponse,
+  Turn,
+} from "./generated/v2/index.js";
 import {
   decideCommandApproval,
   decideFileChangeApproval,
@@ -41,21 +49,145 @@ interface TurnSummary {
   changedFiles: string[];
 }
 
+interface CollectedTurnEvents {
+  completedItems: unknown[];
+  agentDeltas: Map<string, string[]>;
+  startedPhases: Map<string, MessagePhase | null>;
+}
+
+interface TurnCollector {
+  collect: (turnId: string) => CollectedTurnEvents;
+  dispose: () => void;
+}
+
+function parsePhase(value: unknown): MessagePhase | null {
+  if (value === "commentary" || value === "partial_answer" || value === "final_answer") {
+    return value;
+  }
+  return null;
+}
+
+/**
+ * Subscribe to a turn's streamed items and deltas on a thread before turn/start
+ * so completions delivered via item/completed or item/agentMessage/delta are
+ * captured without retaining stdout, command output, or tool-call noise.
+ */
+function createTurnCollector(appServer: CodexClient, threadId: string): TurnCollector {
+  interface TurnBucket {
+    completedItems: unknown[];
+    agentDeltas: Map<string, string[]>;
+    startedPhases: Map<string, MessagePhase | null>;
+  }
+  const byTurn = new Map<string, TurnBucket>();
+  const bucketFor = (turnId: string): TurnBucket => {
+    let bucket = byTurn.get(turnId);
+    if (!bucket) {
+      bucket = {
+        completedItems: [],
+        agentDeltas: new Map(),
+        startedPhases: new Map(),
+      };
+      byTurn.set(turnId, bucket);
+    }
+    return bucket;
+  };
+
+  const unsubscribe =
+    typeof appServer.onNotification === "function"
+      ? appServer.onNotification((notification: ServerNotification) => {
+          if (notification.method === "item/started") {
+            const params = notification.params as Partial<ItemStartedNotification> | undefined;
+            if (params?.threadId !== threadId || typeof params.turnId !== "string") return;
+            const item = params.item as unknown as Record<string, unknown> | undefined;
+            if (
+              typeof item === "object" &&
+              item !== null &&
+              item.type === "agentMessage" &&
+              typeof item.id === "string"
+            ) {
+              bucketFor(params.turnId).startedPhases.set(item.id, parsePhase(item.phase));
+            }
+          } else if (notification.method === "item/agentMessage/delta") {
+            const params = notification.params as
+              | Partial<AgentMessageDeltaNotification>
+              | undefined;
+            if (
+              params?.threadId !== threadId ||
+              typeof params.turnId !== "string" ||
+              typeof params.itemId !== "string" ||
+              typeof params.delta !== "string"
+            ) {
+              return;
+            }
+            const deltas = bucketFor(params.turnId).agentDeltas;
+            const chunks = deltas.get(params.itemId) ?? [];
+            chunks.push(params.delta);
+            deltas.set(params.itemId, chunks);
+          } else if (notification.method === "item/completed") {
+            const params = notification.params as Partial<ItemCompletedNotification> | undefined;
+            if (params?.threadId !== threadId || typeof params.turnId !== "string") return;
+            if (typeof params.item === "object" && params.item !== null) {
+              bucketFor(params.turnId).completedItems.push(params.item);
+            }
+          }
+          // Streaming command stdout, tool-call outputs, and reasoning deltas are
+          // intentionally dropped here so they never accumulate in memory.
+        })
+      : () => {};
+
+  return {
+    collect: (turnId: string): CollectedTurnEvents =>
+      byTurn.get(turnId) ?? {
+        completedItems: [],
+        agentDeltas: new Map(),
+        startedPhases: new Map(),
+      },
+    dispose: () => {
+      unsubscribe();
+      byTurn.clear();
+    },
+  };
+}
+
 /**
  * Reduce a completed turn to the concise result the orchestrator sees:
- * the agent's final messages and the unique set of changed paths.
- * Wire data is validated field by field — a malformed item is skipped,
- * never a crash.
+ * the agent's final messages (preferring final_answer over commentary) and
+ * the unique set of completed file-change paths. Wire data is validated
+ * field by field — a malformed item is skipped, never a crash.
  */
-function summarizeTurn(turn: Turn): TurnSummary {
-  const messages: string[] = [];
+function summarizeTurn(turn: Turn, collected?: CollectedTurnEvents): TurnSummary {
+  const mergedItems: unknown[] = [];
+  const itemIndexById = new Map<string, number>();
+  const mergeItem = (item: unknown) => {
+    if (typeof item !== "object" || item === null) return;
+    const id = (item as Record<string, unknown>).id;
+    if (typeof id === "string" && id.length > 0) {
+      const existingIndex = itemIndexById.get(id);
+      if (existingIndex !== undefined) {
+        mergedItems[existingIndex] = item;
+        return;
+      }
+      itemIndexById.set(id, mergedItems.length);
+    }
+    mergedItems.push(item);
+  };
+
+  for (const item of collected?.completedItems ?? []) mergeItem(item);
+  const turnItems = Array.isArray(turn.items) ? (turn.items as unknown[]) : [];
+  for (const item of turnItems) mergeItem(item);
+
+  const candidates: Array<{ text: string; phase: MessagePhase | null }> = [];
+  const coveredTextItemIds = new Set<string>();
   const files: string[] = [];
-  const items = Array.isArray(turn.items) ? (turn.items as unknown[]) : [];
-  for (const item of items) {
-    if (typeof item !== "object" || item === null) continue;
+
+  for (const item of mergedItems) {
     const record = item as Record<string, unknown>;
     if (record.type === "agentMessage" && typeof record.text === "string") {
-      messages.push(record.text);
+      const id = typeof record.id === "string" ? record.id : undefined;
+      if (record.text.length > 0) {
+        if (id) coveredTextItemIds.add(id);
+        candidates.push({ text: record.text, phase: parsePhase(record.phase) });
+      }
     } else if (
       record.type === "fileChange" &&
       // Only completed patches count as changed files — a failed or
@@ -71,7 +203,29 @@ function summarizeTurn(turn: Turn): TurnSummary {
       }
     }
   }
-  return { summary: messages.join("\n\n").trim(), changedFiles: [...new Set(files)] };
+
+  // Fallback for turns whose turn/completed leaves items unloaded and did not
+  // emit an authoritative item/completed agentMessage with non-empty text.
+  if (collected) {
+    for (const [itemId, chunks] of collected.agentDeltas) {
+      if (coveredTextItemIds.has(itemId)) continue;
+      const text = chunks.join("");
+      if (text.length > 0) {
+        candidates.push({ text, phase: collected.startedPhases.get(itemId) ?? null });
+      }
+    }
+  }
+
+  const nonEmpty = candidates.filter((entry) => entry.text.trim().length > 0);
+  const finalOnly = nonEmpty.filter((entry) => entry.phase === "final_answer");
+  const nonCommentary = nonEmpty.filter((entry) => entry.phase !== "commentary");
+  const selected =
+    finalOnly.length > 0 ? finalOnly : nonCommentary.length > 0 ? nonCommentary : nonEmpty;
+
+  return {
+    summary: selected.map((entry) => entry.text).join("\n\n").trim(),
+    changedFiles: [...new Set(files)],
+  };
 }
 
 function textResult(payload: unknown) {
@@ -268,6 +422,7 @@ export function createServer(deps: ServerDeps = {}): McpServer {
         const entry = approvalContexts.get(threadId) ?? { cwd, reports: [], refcount: 0 };
         entry.refcount += 1;
         approvalContexts.set(threadId, entry);
+        const collector = createTurnCollector(appServer, threadId);
         try {
           const turn = await appServer.sendTurn({
             threadId,
@@ -277,7 +432,7 @@ export function createServer(deps: ServerDeps = {}): McpServer {
           store.recordTurn(cwd, featureTag);
           const declinedApprovals = approvalContexts.get(threadId)?.reports ?? [];
 
-          const { summary, changedFiles } = summarizeTurn(turn);
+          const { summary, changedFiles } = summarizeTurn(turn, collector.collect(turn.id));
           const payload: Record<string, unknown> = {
             thread_id: threadId,
             reused,
@@ -289,6 +444,7 @@ export function createServer(deps: ServerDeps = {}): McpServer {
           }
           return textResult(payload);
         } finally {
+          collector.dispose();
           const current = approvalContexts.get(threadId);
           if (current) {
             current.refcount -= 1;
