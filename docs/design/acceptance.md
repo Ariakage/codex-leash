@@ -1,6 +1,6 @@
 # codex-leash — 验收标准
 
-状态：全部未验证（实现未开始，本文件随项目制定阶段先行落库）。
+状态：部分实测通过 / 部分受阻待人工复核（2026-12-03 M6 验收 sweep：第 1、4、5、6 条与第 3 条传输探活已通过；第 2 条真机 `smoke-work` 受本机模型/网络环境阻塞未过、第 3 条 `codex --remote` 交互视图待人工终端确认，详见 [progress.md](../progress/progress.md)）。
 
 1. 运行 `bun run src/index.ts` 可正常启动 MCP Server 并响应 `tools/list`。
 2. 连续两次使用相同 `cwd` 与 `feature_tag` 调用 `codex_work`：第一次走 `thread/start`，第二次走 `thread/resume` 且返回 `reused: true`。

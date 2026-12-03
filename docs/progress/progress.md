@@ -2,6 +2,22 @@
 
 当前进度与要点的滚动记录。完成阶段性任务、上下文窗口接近上限或交接会话时更新；更新时保留历史条目，最新条目置顶。
 
+## 2026-12-03 — M6 代码与文档交付完成，全量验收 sweep 部分受阻待复核
+
+- 已完成：
+  - T6.1 输出精简加固与具名单测（`8e40ed4`——[src/index.ts](../../src/index.ts) 新增 `createTurnCollector` 订阅 `item/started` / `item/completed` / `item/agentMessage/delta` 并按 `turnId` 收敛，`summarizeTurn` 优先提取 `final_answer` 过滤 `commentary` 并兼容 `turn/completed` 的 `itemsView: "notLoaded"` 回落，`finally` 中释放监听器防泄漏；[src/codex-client.ts](../../src/codex-client.ts) 新增 `formatTurnError` 精简收敛 `failed`/`interrupted` 错误信息；新增 [tests/output-reduction.test.ts](../../tests/output-reduction.test.ts) 5 个端到端用例，覆盖 `item/commandExecution/outputDelta` + `item/agentMessage/delta` + `turn/completed` 三态、`isError: true` 映射与 stdout/tool-call/reasoning/diff/commentary 噪音过滤）。
+  - T6.2 README 与双语发行说明（`01fe23f`——新增 [README.md](../../README.md) 与中英一致的 [v0.1.0 发行说明](../releases/v0.1.0.md)，同步 [package.json](../../package.json) / [src/index.ts](../../src/index.ts) / [src/codex-client.ts](../../src/codex-client.ts) 版本号为 `0.1.0`，对齐 [overview.md](../design/overview.md) 与 [modules.md](../design/modules.md) 状态与 `changed_files` 描述；修复本文件两条历史断链）。
+- T6.3 全量验收 sweep 实测证据：
+  - 静态检查与全量单测（含 `CODEX_ENDPOINT=ws://127.0.0.1:9999` 环境变量污染测试）：`bun run check` 通过；`bun test` **75 pass / 0 fail / 271 expect()**（覆盖 9 个测试文件）。
+  - acceptance 第 1、5 条：`bun run src/index.ts` 真实子进程 stdio MCP 探针通过——`stderr` 仅输出 `codex-leash MCP server running on stdio`、`client.getInstructions() === INSTRUCTIONS`（`INSTRUCTIONS_MATCH: true`）、`tools/list` 返回 `codex_reset,codex_work`、关闭后干净退出；配合 `tests/mcp-surface.test.ts` 与 `tests/prompts.test.ts` 全绿。
+  - acceptance 第 2 条（部分受阻）：`tests/codex-work.test.ts`（`thread/start` → `thread/resume`、`reused: true`、降级、effort 透传）及 `tests/output-reduction.test.ts` 全绿；**真实 `bun run smoke-work` 在本机当前环境下受阻未能跑通**——`codex app-server` 成功完成 `initialize` 与 `thread/start` 后在等待模型回合结束时超时（90s+ / 300s `turn/completed not received`），独立 `codex exec` 诊断显示本机当前配置为 `model: opencode-go/deepseek-v4.1-flash`（`provider: openai`）且对外 HTTPS 触发 `LibreSSL SSL_connect: SSL_ERROR_SYSCALL`（曾于 M3 `730f81c` 在可用网络环境下实测 PASS，本次代码改动后尚未能复跑真机 LLM 回合）。
+  - acceptance 第 3 条（自动探活通过，人工观察待确认）：`bun run smoke-ws` PASS（`codex-cli 0.171.0`，`ws://127.0.0.1:4500` 握手、平台 `unix/macos`、SIGTERM 干净退出）；`bun run smoke-unix` PASS；`bun run verify-ws` 无服务时干净 exit=1 并打印启动指引，接入真实 `codex app-server --listen ws://127.0.0.1:4500` 后输出 `VERIFY-WS PASS`；其中 `codex --remote ws://127.0.0.1:4500` 需人工在独立终端结合可用模型回合实时查看，未自动化替代。
+  - acceptance 第 4 条：`tests/approval-policy.test.ts`（19 用例）与 `tests/codex-work.test.ts` 审批放行/拒绝/时延用例全绿。
+  - acceptance 第 6 条：`tests/codex-work.test.ts` `codex_reset` 用例全绿（reset 后恢复 `thread/start` 且 `reused: false`）。
+  - 文档一致性：全仓 13 个 Markdown 文件相对链接检查 0 断链。
+- 未验证范围与待办：在网络与模型配置可用的环境中补跑一次 `bun run smoke-work` 并人工在终端执行 `codex --remote ws://127.0.0.1:4500` 实时观察后，即可将 M6 与 acceptance 第 2、3 条正式收口（暂未创建 git tag 或 GitHub Release）。
+- 关键文件：[src/index.ts](../../src/index.ts)、[src/codex-client.ts](../../src/codex-client.ts)、[tests/output-reduction.test.ts](../../tests/output-reduction.test.ts)、[README.md](../../README.md)、[docs/releases/v0.1.0.md](../releases/v0.1.0.md)。
+
 ## 2026-12-02 — M5 完成：多传输与实时监工
 
 - 已完成：T5.1 传输抽象与 `CODEX_ENDPOINT` 三模式（e72c80e——`src/codex-client.ts`：`StdioChildTransport` 完整保留 M2–M4 行为零回归，`WebSocketTransport` 原生 `ws://` + `ws+unix://`，裸 `unix://` 映射 `$CODEX_HOME` 默认控制套接字；`resolveEndpoint` 拒绝不支持 scheme 与含空白路径）；T5.2 冒烟与 recipe（ab8df90——`smoke-unix`/`smoke-ws` 真机 PASS，`verify-ws` 按 scheme 分支指引并拒绝空/stdio 值）。
@@ -12,7 +28,7 @@
 
 ## 2026-12-02 — M4 完成：自动审批安全策略
 
-- 已完成：T4.1 审批安全策略（a9bc0eb——[approval-policy.ts](../src/approval-policy.ts)：段级 shell 解析 + 全 token 扫描，拒绝清单见 [modules.md](../design/modules.md)；19 个单测含全部绕过回归）；接线（425106f——按 threadId 的引用计数审批上下文、`declined_approvals` 上报、遗留 v1 审批保守拒绝、无策略方法回 JSON-RPC 错误不挂死）。
+- 已完成：T4.1 审批安全策略（a9bc0eb——[approval-policy.ts](../../src/approval-policy.ts)：段级 shell 解析 + 全 token 扫描，拒绝清单见 [modules.md](../design/modules.md)；19 个单测含全部绕过回归）；接线（425106f——按 threadId 的引用计数审批上下文、`declined_approvals` 上报、遗留 v1 审批保守拒绝、无策略方法回 JSON-RPC 错误不挂死）。
 - 对抗评审吸收：三视角 21 项（1 blocker + 9 major）全部修复——绕过猎捕实证的每个逃逸路径（`bun test && rm -rf /`、`env sudo`、`bash -c` 载荷、`echo > /etc/passwd`、`git -C` 前缀、`+refspec`、`find -delete`、`xargs`、`cd` 逃逸、引号/`~`/变量路径）都改成了段级规则 + 钉死的回归测试；不可检视审批（writeStdin/humanCommand/无命令）保守拒绝；符号链接根 realpath 感知；同键并发上下文引用计数化；拒绝路径补时延断言；modules.md 三处同步（策略清单、`declined_approvals` 输出字段、决策词汇含 `applyNetworkPolicyAmendment`）。
 - 验收证据（实跑全绿）：`bun run check` 通过；`bun test` 60 pass / 212 expects——放行、拒绝+上报、fileChange 双向、未知请求不挂死、双向时延断言全覆盖（acceptance.md 第 4 条由假服务器场景端到端覆盖）。
 - 待办：M5（多传输与实时监工：CODEX_ENDPOINT 三模式 + smoke-unix/smoke-ws）可起跑。
@@ -23,7 +39,7 @@
 - 已完成：T3.1 thread-store（3842563）；T3.2/3.3/3.4 端到端打通（acf2c2a——`codex_work` 复用/降级/effort 透传/精简汇总、`codex_reset`、单飞懒客户端 + 失败回收 + teardown、[决策 0001](../decisions/0001-bun-typescript-runtime.md) 待决定清零）；T3.3 的 `smoke-work` 真机往返（57842c4）。
 - 验收证据（实跑全绿）：`bun run check` 通过；`bun test` 37 pass / 111 expects（连续多轮稳定）；`bun run smoke-work` 对真实 codex-cli 0.171.0 两轮真 turn **PASS**（fresh thread + summary="ok" → `reused: true` 同线程 → reset 落库）。
 - 对抗评审吸收：三视角 19 项发现全部修复——懒客户端无单飞（并发冷启动各拉一个 app-server 子进程且泄漏，探针实证）、握手失败不回收半启动子进程、无 teardown（现 `server.close()` 会回收子进程）、`fileChange` 按 `status==="completed"` 过滤（declined 补丁不再计入变更清单，探针实证）、`thread/start` 响应校验、resume 降级 stderr 追踪、fixture 协议字面量改为生成联合真值、文档四处一致性（cwd 钉定、`CODEX_LEASH_THREADS_PATH`、状态行、store 单进程说明）。
-- 集成事实（已入 [modules.md](../design/modules.md) 与 [SKILL.md](../skills/codex-worker/SKILL.md)）：v1 SDK `callTool` 默认 60s 超时会掐断真实 turn——上游须调至 ≥300s，且 options 是第三参数。
+- 集成事实（已入 [modules.md](../design/modules.md) 与 [SKILL.md](../../skills/codex-worker/SKILL.md)）：v1 SDK `callTool` 默认 60s 超时会掐断真实 turn——上游须调至 ≥300s，且 options 是第三参数。
 - 待办：M4（自动审批安全策略）可起跑；M5/M6 未动。
 - 关键文件：`src/thread-store.ts`、`src/index.ts`、`tests/codex-work.test.ts`、`scripts/smoke-work.ts`。
 

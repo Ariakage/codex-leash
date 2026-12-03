@@ -1,6 +1,6 @@
 # codex-leash — 里程碑、任务阶段与验收方法
 
-状态：已制定（2026-12-01 应用户请求落库；M0–M3 已完成，见 [progress.md](../progress/progress.md)）。任务完成情况与证据记录于 progress.md；本计划可随实现修订，修订时在 progress.md 留痕。
+状态：M0–M5 已完成；M6 代码（T6.1）与文档（T6.2）已完成，T6.3 验收 sweep 中单元测试、stdio/ws/unix 传输冒烟与 `verify-ws` 已通过，`smoke-work` 真机回合受当前环境模型/网络阻塞、`codex --remote` 人工观察待确认，详见 [progress.md](../progress/progress.md)。任务完成情况与证据记录于 progress.md；本计划可随实现修订，修订时在 progress.md 留痕。
 
 约定基线：[overview.md](../design/overview.md)（定位与运行边界）、[modules.md](../design/modules.md)（模块设计）、[acceptance.md](../design/acceptance.md)（验收标准，第 1–6 条）、[决策 0001](../decisions/0001-bun-typescript-runtime.md)、[决策 0002](../decisions/0002-project-naming.md)。
 
