@@ -307,7 +307,7 @@ export class CodexClient {
   constructor(options: CodexClientOptions = {}) {
     this.command = options.command ?? ["codex", "app-server"];
     this.endpoint = options.endpoint;
-    this.clientInfo = options.clientInfo ?? { name: "codex-leash", version: "0.0.0" };
+    this.clientInfo = options.clientInfo ?? { name: "codex-leash", version: "0.1.0" };
     this.requestTimeoutMs = options.requestTimeoutMs ?? 60_000;
     this.handshakeTimeoutMs = options.handshakeTimeoutMs ?? Math.max(options.requestTimeoutMs ?? 0, 30_000);
     this.overloadRetries = options.overloadRetries ?? 3;

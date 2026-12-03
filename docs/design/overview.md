@@ -1,6 +1,6 @@
 # codex-leash — 项目定位与运行边界
 
-状态：设计已确认（2026-12-01 用户制定项目并确认当日补充变更）；实现未开始。协议事实已对照 OpenAI 官方 app-server 文档、openai/codex 仓库源码与本机 codex-cli 0.171.0 三路核验，与原始草案的差异就地标注。
+状态：设计已确认（2026-12-01 用户制定项目并确认当日补充变更）；核心实现已完成（见 [progress.md](../progress/progress.md)）。协议事实已对照 OpenAI 官方 app-server 文档、openai/codex 仓库源码与本机 codex-cli 0.171.0 三路核验，与原始草案的差异就地标注。
 
 ## 定位
 
@@ -26,7 +26,7 @@ codex-leash（Codex 轻量 MCP 桥接与缓存调度器）是基于 Bun + TypeSc
 ## MCP 侧（面向上游编排器）
 
 - 使用官方 MCP TypeScript SDK，通过 `stdio` 与上游客户端通信。stdout 为协议通道，一切日志走 stderr（单次误写 stdout 即污染 JSON-RPC 流）。
-- 包名待决定（见决策记录 0001）：v1 稳定线为 `@modelcontextprotocol/sdk`；v2 线为 `@modelcontextprotocol/server`（仓库自述 2.0.0-alpha.0）。实现时以 npm 实际可安装的稳定版本为准。
+- MCP SDK 选型已收口为 v1 稳定线 `@modelcontextprotocol/sdk`（见[决策 0003](../decisions/0003-mcp-sdk-package.md)）。
 - 调度规范不设独立 SKILL 文件，改为 MCP 原生自动注入（`instructions` + 工具描述兜底，文案收敛于 `src/prompts.ts`），详见 modules.md。
 
 ## Codex 侧传输

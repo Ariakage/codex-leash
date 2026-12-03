@@ -1,6 +1,6 @@
 # codex-leash — 核心模块设计
 
-状态：设计已确认；M0–M3 已实现（见 `docs/progress/`），实测核验项就地标注。方法名与字段已对照 OpenAI 官方文档核验。实现期以 `codex app-server generate-ts` 的生成物（`src/generated/`）为唯一权威。
+状态：设计已确认；M0–M5 与 M6 输出精简已实现（见 `docs/progress/`），实测核验项就地标注。方法名与字段已对照 OpenAI 官方文档核验。实现期以 `codex app-server generate-ts` 的生成物（`src/generated/`）为唯一权威。
 
 ## `src/codex-client.ts` — app-server 客户端
 
@@ -68,7 +68,7 @@
 - 输出内容（严格精简）：
   - `thread_id` 与本次是否命中已有线程（`reused: boolean`）。
   - Codex 的最终修改摘要（Markdown）。
-  - 变更文件清单（协议 fileChange 项或 `git status --short`）。
+  - 变更文件清单（取已完成 `fileChange` 项的 `changes[].path`；拒绝或失败的补丁不计入）。
   - 若失败，返回精简错误原因（MCP 工具错误以 `isError: true` 标记，已核验 SDK 行为）；审批拒绝不改成败——以 `declined_approvals`（`{method, reason}` 数组，仅在存在拒绝时出现）随成功载荷上报。
   - 核验标注（M3 实测）：上游 MCP 客户端需显式调大请求超时——v1 SDK 默认 60s 会掐断真实 turn，建议 ≥300s；且 `callTool(params, resultSchema?, options?)` 中超时在第三参数 `options`。
 

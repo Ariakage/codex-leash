@@ -354,7 +354,7 @@ export function createServer(deps: ServerDeps = {}): McpServer {
   };
 
   const server = new McpServer(
-    { name: "codex-leash", version: "0.0.0" },
+    { name: "codex-leash", version: "0.1.0" },
     { instructions: INSTRUCTIONS },
   );
 
